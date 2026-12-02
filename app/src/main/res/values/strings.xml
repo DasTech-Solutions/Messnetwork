@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">Mesh Connect</string>
+    <string name="brand_company">DAS TECH SOLUTIONS</string>
+    <string name="brand_tagline">SIM-less Community Mesh Network</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_mesh">Mesh</string>
+    <string name="nav_chats">Chats</string>
+    <string name="nav_contacts">Contacts</string>
+    <string name="nav_calls">Calls</string>
+    <string name="nav_wallet">Wallet</string>
+    <string name="nav_profile">Profile</string>
+    <string name="fgs_channel_name">Mesh Connect Radio</string>
+    <string name="fgs_channel_desc">Keeps peer discovery, encrypted messaging, and relay routing active.</string>
+    <string name="cd_mesh_logo">Mesh Connect Emblem</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_settings">Open settings</string>
+    <string name="cd_scan_nearby">Scan nearby mesh devices</string>
+    <string name="cd_send_message">Send encrypted message</string>
+    <string name="cd_start_voice_call">Start offline voice call</string>
+    <string name="cd_copy_mesh_id">Copy Mesh ID</string>
+    <string name="cd_show_qr">Show Mesh ID QR code</string>
+</resources>

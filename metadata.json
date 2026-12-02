@@ -1,0 +1,6 @@
+{
+  "name": "Mesh Connect",
+  "description": "SIM-less offline-first community mesh network for direct messaging, multi-hop relay routing, gateway bridging, and local voice calls by DAS TECH SOLUTIONS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

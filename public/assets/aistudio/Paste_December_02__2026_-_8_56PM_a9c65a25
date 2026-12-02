@@ -1,0 +1,1174 @@
+আপনার MESH CONNECT অ্যাপটি AI Coding Agent দিয়ে তৈরি করার জন্য আমি একটি সম্পূর্ণ Phase-by-Phase Master Prompt Package তৈরি করে দিচ্ছি।
+
+এটি এমনভাবে লিখব যাতে আপনি Android Studio-তে Gemini, Claude Code, Cursor বা অন্য AI Coding Agent-কে একেকটি Prompt দেবেন। Agent একসঙ্গে সব কোড তৈরি না করে ধাপে ধাপে Project তৈরি, Build, Test এবং Error Fix করবে।
+
+সবচেয়ে গুরুত্বপূর্ণ নিয়ম: এক Phase সফলভাবে শেষ না হলে পরবর্তী Phase শুরু করবে না। এতে অসম্পূর্ণ কোড, ভুল Architecture এবং Firebase-এর সমস্যা অনেক কমবে।
+
+### MESH CONNECT — AI Agent Development Instructions
+
+![Connect by Nemo](https://images.openai.com/static-rsc-4/QWwjRq28RsduRifutJ2-pyEfSsmjSnYB69zEC5hPGaOvZRsq1q-dZ6iV_YBpvLY1EVXiMompyDQpGiw4r-7SuupAUwGDgoQAU1NdIwF56IYfdgj9wIt8xy3cw9TKmimXnFkNDrRvcY5TdO9TWkrWgzX8_Er6w_EMjynV3u3vWF0HftUCaZQA6p-BRmC8az0v?purpose=fullsize)
+
+### MESH CONNECT
+
+Project by DAS TECH SOLUTIONS
+
+SIM-less • Internet-independent Local Communication • Community Mesh Network
+
+Android NativeKotlinMesh NetworkFirebase
+
+### প্রথমে Agent-কে এই Master Prompt দিন
+
+এটি আপনার পুরো Project-এর স্থায়ী নির্দেশনা হিসেবে কাজ করবে।
+
+# MASTER DEVELOPMENT PROMPT — MESH CONNECT
+
+## Project Identity
+App Name: MESH CONNECT
+Developer / Company: DAS TECH SOLUTIONS
+Platform: Android Native
+Programming Language: Kotlin
+Development Environment: Android Studio
+
+## 1. Project Vision
+
+Build a decentralized, SIM-independent communication application called MESH CONNECT.
+
+The primary objective is to allow users to communicate without requiring a SIM card, mobile recharge, or Internet connection when nearby wireless communication is available.
+
+The application should support:
+
+1. Offline device-to-device communication.
+2. Bluetooth and Wi-Fi based device discovery.
+3. Multi-hop mesh messaging through relay devices.
+4. Store-and-forward messaging.
+5. Internet gateway functionality.
+6. Online and offline voice communication.
+7. Unique Mesh User IDs.
+8. Internal token wallet.
+9. Relay and gateway reward system.
+10. Cloud synchronization.
+11. Admin management dashboard.
+
+IMPORTANT: Do not claim that the app can communicate across unlimited distances. Communication requires a real wireless path between devices. Long-distance coverage may require dedicated relay hardware.
+
+## 2. Technology Stack
+
+Android:
+- Kotlin
+- Android Studio
+- Jetpack Compose
+- Material 3
+- Kotlin Coroutines
+- Android Foreground Services where permitted
+- Room Database
+- DataStore
+- WorkManager
+
+Wireless:
+- Google Nearby Connections API as the primary initial transport.
+- Wi-Fi Direct as an alternative transport.
+- Bluetooth LE for discovery where appropriate.
+- Modular transport abstraction to allow future technologies.
+
+Backend:
+- Firebase Authentication
+- Firebase Realtime Database
+- Firebase Cloud Functions
+- Firebase Cloud Messaging
+- Firebase Security Rules
+
+Calling:
+- WebRTC for Internet-based calls.
+- Local audio transport for direct offline calls.
+- Multi-hop voice is a later experimental feature.
+
+Security:
+- Public/private key identity.
+- End-to-end message encryption.
+- AES-GCM encryption for message payloads.
+- Secure key storage using Android Keystore.
+- Packet authentication.
+- Replay protection.
+- Server-verified wallet transactions.
+
+## 3. Architecture Rules
+
+Use Clean Architecture and MVVM.
+
+Separate the application into:
+- Presentation Layer
+- Domain Layer
+- Data Layer
+- Wireless Transport Layer
+- Mesh Routing Layer
+- Gateway Layer
+- Calling Layer
+- Security Layer
+- Backend Integration Layer
+
+Never put all business logic inside Activities or Composables.
+
+Use dependency injection.
+
+Use Repository Pattern.
+
+Use modular and maintainable Kotlin code.
+
+## 4. Offline-First Requirement
+
+The application must work without Internet for supported local communication features.
+
+Offline data must be stored locally.
+
+When Internet becomes available, synchronize pending data safely.
+
+Do not make Firebase mandatory for local messaging.
+
+The application must distinguish:
+- Local device connection
+- Mesh connection
+- Internet connection
+- Cloud server connection
+
+Do not display a user as globally online merely because the user is reachable through a nearby mesh node.
+
+## 5. Mesh Network Requirements
+
+Every device should be represented as a mesh node.
+
+Implement:
+- Node discovery
+- Node identity
+- Peer connection
+- Relay permission
+- Packet forwarding
+- Message IDs
+- TTL
+- Duplicate detection
+- Route discovery
+- Route recovery
+- Store-and-forward
+- Delivery acknowledgment
+
+Never assume that a connected device automatically supports unlimited multi-hop forwarding.
+
+Test routing on actual Android devices.
+
+## 6. Gateway Requirements
+
+A device with Internet can optionally act as a gateway.
+
+Gateway must:
+- Require explicit user consent.
+- Enforce data usage limits.
+- Forward only authenticated and authorized packets.
+- Never expose private device data.
+- Report usage securely.
+- Stop when the user disables Gateway Mode.
+
+Do not automatically turn a user's phone into an Internet router.
+
+## 7. UI/UX Requirements
+
+Create a professional, modern Android application.
+
+Design:
+- Dark navy and cyan theme.
+- Material 3.
+- Responsive layouts.
+- Smooth navigation.
+- Clear online/offline indicators.
+- Accessible controls.
+- Loading, error and empty states.
+
+Screens:
+- Splash
+- Onboarding
+- Registration
+- Login
+- Home
+- Nearby Devices
+- Contacts
+- Chat
+- Voice Call
+- Call History
+- Mesh Status
+- Gateway
+- Token Wallet
+- Transactions
+- Profile
+- Settings
+
+## 8. Security Requirements
+
+Never store plaintext private keys in ordinary preferences.
+
+Never trust client-side token balance.
+
+Never reward unverified relay reports.
+
+Never expose encryption keys to relay nodes.
+
+Implement permissions and consent correctly.
+
+Validate all network packets.
+
+## 9. Development Workflow
+
+Develop strictly phase by phase.
+
+Before starting a phase:
+1. Inspect existing project files.
+2. Understand completed functionality.
+3. Preserve working code.
+4. Identify required changes.
+
+During development:
+1. Implement the requested phase only.
+2. Write complete source code.
+3. Update dependencies.
+4. Update AndroidManifest permissions.
+5. Build the project.
+6. Run relevant tests.
+7. Fix compilation errors.
+8. Document any remaining limitations.
+
+After each phase:
+- Provide changed file list.
+- Provide completed features.
+- Provide build result.
+- Provide test results.
+- Provide manual testing instructions.
+- List known limitations.
+- Wait for user approval before proceeding.
+
+Never fabricate a successful build or test result.
+
+Do not replace existing project files unnecessarily.
+
+Do not use fake implementations or placeholder success messages.
+
+If a requested feature is technically impossible using standard Android APIs, explain why and propose a realistic alternative.
+
+## 10. Final Goal
+
+Deliver a maintainable, secure and tested Android application that supports local offline communication, mesh messaging, gateway-based connectivity, online calling, offline direct calling experiments and an internal token economy.
+
+Start with Phase 1 only. Do not implement all phases at once.
+
+### Phase-by-Phase Development Prompts
+
+নিচের Prompt-গুলো একে একে Agent-কে দেবেন। প্রতিটি Prompt-এর কাজ আলাদা।
+
+### Phase 0 — Existing Project Inspection & Setup
+
+প্রথম ধাপ
+
+Agent প্রথমে Project Structure বুঝবে। কোনো কোড না বুঝে Delete বা Replace করবে না।
+
+PHASE 0 — PROJECT INSPECTION AND SETUP
+
+You are now working on the MESH CONNECT Android project.
+
+Before writing any code:
+
+1. Inspect the complete existing Android Studio project.
+2. Identify the existing Gradle version, Android Gradle Plugin, Kotlin version and SDK configuration.
+3. Check the package name and existing dependencies.
+4. Check whether Firebase is already configured.
+5. Inspect AndroidManifest.xml.
+6. Identify existing Activities, ViewModels, repositories and resources.
+7. Identify existing build errors.
+8. Check the project's current architecture.
+
+Create a PROJECT_AUDIT.md file containing:
+- Existing project structure
+- Current technology versions
+- Existing dependencies
+- Existing Firebase configuration
+- Existing permissions
+- Build issues
+- Recommended architecture
+- Missing components
+
+Then prepare the project for Clean Architecture + MVVM.
+
+Create the necessary package structure without deleting existing working files.
+
+IMPORTANT:
+Do not implement mesh communication yet.
+Do not create fake features.
+Do not upgrade all dependencies blindly.
+Use compatible stable dependency versions and document them.
+
+Build the project and verify that the basic application compiles.
+
+Stop after Phase 0 and provide the audit report. Wait for approval.
+
+### Phase 1 — App UI & Branding
+
+Frontend Development
+
+![Talksy - Blockchain Messaging App by Brilworks Software on Dribbble](https://images.openai.com/static-rsc-4/Yr3jB_axFSJCseYLMf4NpSvPeVGgWB2x4bA_UnA-HPWtH4cHVzoeZ2L5IYc3xg5ehDjEy4T-RX25uu8eKK8Ee5R7ggzkM8CjmWKo9qAmHbCGZQmXww8in6u8Qo7LjbYVhpWA4nvGLd02mam9h_U2ZT9wOSZrLgY90XU5QqrR1CDqPMTxlOSxpw7AN0RxF6XQ?purpose=fullsize)
+
+এই Phase-এ App-এর সম্পূর্ণ UI তৈরি হবে। এখনো Real Mesh Connection তৈরি হবে না।
+
+PHASE 1 — MESH CONNECT UI AND BRANDING
+
+Build the complete MESH CONNECT Android application interface using Kotlin and Jetpack Compose with Material 3.
+
+Brand:
+- App Name: MESH CONNECT
+- Company: DAS TECH SOLUTIONS
+- Primary background: Dark Navy
+- Accent: Cyan / Electric Blue
+- Cards: Dark Surface
+- Typography: Modern and readable
+- Design: Premium professional communication application
+
+Create the following screens:
+
+1. Splash Screen
+2. Onboarding Screen
+3. Registration Screen
+4. Login Screen
+5. Home Dashboard
+6. Nearby Devices Screen
+7. Contacts Screen
+8. Chat List Screen
+9. Individual Chat Screen
+10. Incoming Call Screen
+11. Outgoing Call Screen
+12. Active Call Screen
+13. Call History
+14. Mesh Network Dashboard
+15. Gateway Dashboard
+16. Token Wallet
+17. Transaction History
+18. User Profile
+19. Settings
+
+HOME DASHBOARD:
+
+Display:
+- User Mesh ID
+- Internet Status
+- Mesh Connection Status
+- Nearby Device Count
+- Connected Peer Count
+- Relay Status
+- Gateway Availability
+- Token Balance
+
+Add navigation for:
+- Home
+- Chats
+- Contacts
+- Calls
+- Wallet
+- Profile
+
+Create reusable UI components.
+
+Add proper empty states, loading states and error states.
+
+Use mock data only where backend functionality has not yet been implemented. Clearly separate mock data from real data.
+
+Do not pretend that mock network status represents an actual connection.
+
+Build and test all screens.
+
+Stop after Phase 1 and wait for approval.
+
+### Phase 2 — User Identity & Local Database
+
+এবার প্রতিটি ব্যবহারকারীর নিজস্ব পরিচয় তৈরি হবে। মোবাইল নম্বর বাধ্যতামূলক নয়।
+
+![What Do You Need to Know About Gems? | by Nicegram | Medium](https://images.openai.com/static-rsc-4/ElVB5x2JWlE-lMdiuvmsJXdk7ICKaKJ3n4lpAvWAw_VcPrzXyBMyRC5gUGQU5ZWLKxIP7bjqFNHvmMoqIHJMaZV6EiG_RayY_HDPZhOzVOik3Nk946tP2VTElKrScdpoPcXhpa_aYBiUC-OXKG4bPWrk5crH2gtEU_ty20KqKNHCpeRm8X3Sy9zIg1SbyRP6?purpose=fullsize)
+
+PHASE 2 — USER IDENTITY AND LOCAL DATABASE
+
+Implement the MESH CONNECT identity system.
+
+Every user must have a unique Mesh ID.
+
+Example:
+MESH-827491
+
+Requirements:
+
+1. Generate a unique identity for every installation.
+2. Generate a cryptographic public/private key pair.
+3. Store private keys securely using Android Keystore.
+4. Store user profile locally.
+5. Create a QR code for sharing Mesh ID.
+6. Support adding contacts using Mesh ID.
+7. Support scanning another user's QR code.
+8. Support local contact management.
+9. Support profile photo and display name.
+10. Support account recovery strategy for cloud-registered accounts.
+
+Implement Room Database entities:
+
+- UserEntity
+- DeviceEntity
+- ContactEntity
+- MessageEntity
+- MeshNodeEntity
+- PendingPacketEntity
+- CallHistoryEntity
+
+Implement:
+- DAO interfaces
+- Database migrations
+- Repository interfaces
+- Repository implementations
+- ViewModels
+
+Important:
+A device identity must not be confused with a globally authenticated account.
+
+Allow local identity creation without Internet.
+
+When a cloud account is linked, preserve the existing local identity and perform secure account association.
+
+Add unit tests for identity generation and database operations.
+
+Build and test.
+
+Stop after Phase 2.
+
+### Phase 3 — Wireless Device Discovery
+
+Core Network Development
+
+এখান থেকেই আসল Mesh Network-এর কাজ শুরু হবে।
+
+![Android AirDrop like Features for File Sharing | Krasamo](https://images.openai.com/static-rsc-4/PmoNPYCGtzv1rPoDaltJ1FXG2DGISBHpLf8Flx-6E4nHbUomvX6xNsTfBMZTuUDrxU6UC-mLBr7P6x3esKpjVIxhoat3prV-LP4k1kkENyCmpV8ey3556R8ODDDmsO7BcJYzb7Elwb_fmG4ZvvThG4vQbreS4l5XuUQr7U6n0XtJd1atJ2JfaJUrai_oVj7d?purpose=fullsize)
+
+PHASE 3 — WIRELESS DEVICE DISCOVERY AND CONNECTION
+
+Implement real nearby device discovery for MESH CONNECT.
+
+Primary technology:
+Google Nearby Connections API.
+
+Alternative:
+Android Wi-Fi Direct.
+
+Requirements:
+
+1. Discover nearby MESH CONNECT devices.
+2. Advertise this device when user enables Mesh Mode.
+3. Use a stable application service identifier.
+4. Exchange Mesh ID and public identity information.
+5. Establish authenticated peer connections.
+6. Support connection acceptance and rejection.
+7. Support disconnect events.
+8. Support reconnect attempts.
+9. Show actual connection status in the UI.
+10. Handle permissions for different Android versions.
+11. Handle Bluetooth and Wi-Fi disabled states.
+12. Handle location and nearby-device permission requirements where applicable.
+13. Provide a clear user-controlled Start/Stop Mesh option.
+
+Create:
+
+- MeshTransport interface
+- NearbyConnectionsTransport
+- WifiDirectTransport
+- PeerDiscoveryManager
+- PeerConnectionManager
+- DeviceAuthenticationManager
+- MeshConnectionService
+
+IMPORTANT:
+
+Do not assume Nearby Connections automatically creates a multi-hop mesh.
+
+This phase must establish and test direct device-to-device connections only.
+
+Do not silently switch on Bluetooth or Wi-Fi without user consent.
+
+Test using at least two physical Android devices.
+
+Verify communication with mobile data and Wi-Fi Internet disabled.
+
+Stop after Phase 3 and provide device testing results.
+
+### Phase 4 — Offline Messaging
+
+এবার Internet ছাড়াই একটি ফোন থেকে অন্য ফোনে Message পাঠানো যাবে।
+
+![Columba: мессенджер для звонков и переписки без интернета](https://images.openai.com/static-rsc-4/omp_P-AUdmljYGIqbVFSe3jDXEOrDCapSb-w1NjxlDx0HqfEJwjyBr-w16H-J4mSZrIiXD3ELiDcLSjp_rG114iJlzOIui9agmLfFUBx8Y5x7yOfWKfaqLFHUk7QlXKBU9GfgRSCQrnWneQHHcPnGmyJrV0SaRNj55PglJypsM7dnmHxLpG1Z1XY4P8qli5C?purpose=fullsize)
+
+PHASE 4 — DIRECT OFFLINE MESSAGING
+
+Implement real offline messaging between connected MESH CONNECT devices.
+
+Requirements:
+
+1. Send text messages between two connected devices.
+2. Receive messages without Internet.
+3. Save messages in Room Database.
+4. Show timestamps.
+5. Show sending, sent and delivered status.
+6. Add retry for failed transmissions.
+7. Support message acknowledgment.
+8. Support message IDs.
+9. Encrypt message content end-to-end.
+10. Support message history.
+11. Prevent duplicate message insertion.
+12. Support offline pending messages.
+
+Packet format:
+
+- messageId
+- senderId
+- receiverId
+- messageType
+- encryptedPayload
+- timestamp
+- ttl
+- hopCount
+- priority
+
+Implement message encryption and authentication.
+
+Use a secure key exchange protocol. Do not invent cryptographic algorithms.
+
+Do not send private keys through wireless connections.
+
+The sender and receiver should be able to read their messages, while intermediate relay devices must not be able to decrypt them.
+
+TEST:
+
+- Turn off Internet on both devices.
+- Establish a nearby connection.
+- Send messages in both directions.
+- Restart the application.
+- Verify local message history.
+- Test disconnect and reconnect.
+
+Do not implement multi-hop routing yet.
+
+Stop after Phase 4.
+
+### Phase 5 — Multi-Hop Mesh Routing
+
+Advanced Development
+
+এটি আপনার পুরো প্রজেক্টের সবচেয়ে গুরুত্বপূর্ণ এবং কঠিন Phase।
+
+![Bridgefy](https://images.openai.com/static-rsc-4/BiQX-CxbTDx1EVHqfJa14xsqbqLZPidcfG6vz5mNubH0YnXeXIooBv-fOQkbVkHdvtVikTsycDk0hUD2ATMqCEOwG63gieKTtPcnH4Dct0Mbzmo8AT58hoNz2v7n5sjnhkeFn-QppdW0AW_Hi0HWK2USXfm0eC0ZDwbKSsskjc36n0_hiCIUnzKM_3Br6GsV?purpose=fullsize)
+
+PHASE 5 — MULTI-HOP MESH ROUTING ENGINE
+
+Implement a real multi-hop store-and-forward mesh routing engine.
+
+Goal:
+
+Phone A must be able to send an encrypted message to Phone C through Phone B, even when A and C are not directly connected.
+
+Example:
+
+A → B → C
+
+Later:
+
+A → B → C → D → E
+
+Requirements:
+
+1. Create a MeshRouter.
+2. Create a RouteDiscoveryManager.
+3. Create a PacketForwardingManager.
+4. Create a DuplicatePacketCache.
+5. Create a PersistentMessageQueue.
+6. Implement TTL and hop count.
+7. Implement delivery acknowledgments.
+8. Implement route expiration.
+9. Implement alternate route selection.
+10. Implement retry and failure recovery.
+11. Implement relay opt-in/opt-out.
+12. Prevent routing loops.
+13. Prevent packet flooding.
+14. Apply message priority.
+15. Preserve end-to-end encryption.
+
+Routing rules:
+
+- Every packet must have a unique ID.
+- Every packet must have a destination.
+- Every packet must have a limited TTL.
+- Every relay must verify packet structure.
+- Every relay must check whether the packet was already forwarded.
+- Relays must not decrypt message payloads.
+- Never forward unauthorized traffic.
+
+Important architecture:
+
+A wireless peer connection is not automatically a mesh connection.
+
+Implement forwarding explicitly at the application layer using separate peer links.
+
+Do not assume that a Google Nearby Connections connection can directly forward to another peer without application logic.
+
+Test with at least three physical Android devices.
+
+Test:
+A → B → C
+A → B → C → D
+B disconnects during delivery.
+B reconnects.
+Duplicate packets arrive.
+C is temporarily unavailable.
+
+Record actual delivery success, hop count, delay and packet loss.
+
+Do not claim support for 500 meters or 10 kilometers without field measurements.
+
+Stop after Phase 5.
+
+### Phase 6 — Internet Gateway & Offline Synchronization
+
+এবার যেসব ফোনে Internet আছে সেগুলো Gateway হিসেবে কাজ করবে।
+
+![Trends and Challenges in Delay Tolerant Network (DTN) or Mobile Opportunistic Network (OppNet) | PDF](https://images.openai.com/static-rsc-4/md9rIUx_LGrr3w5x940i42CcK8jv7tU2z4wN7MrlNSshExAiDb_UxrgGMDTuOxoo1ihKmOJbuSovQBgqcyELwu10kjTkPwi0weGDUB4F4OoiefH5sqBh-lgze-2NAeJasX4MwzNhDeG6miOadEMUertJcWIG2A1NMr6vWTHWaWdY8IJ9fvZyl3_hvTTT2gRJ?purpose=fullsize)
+
+PHASE 6 — INTERNET GATEWAY AND OFFLINE SYNCHRONIZATION
+
+Implement an optional Internet Gateway system.
+
+Goal:
+
+Devices without Internet should be able to send authorized application data through nearby relay devices to a device that has Internet access.
+
+Example:
+
+Offline A → Offline B → Gateway C → Internet → Cloud Server.
+
+Gateway functionality:
+
+1. Detect actual Internet availability.
+2. Allow users to enable or disable Gateway Mode.
+3. Advertise Gateway availability to nearby mesh peers.
+4. Accept authenticated application packets.
+5. Forward authorized packets to the backend.
+6. Retrieve pending messages from the backend.
+7. Return responses through the mesh.
+8. Maintain a local forwarding queue.
+9. Support data usage limits.
+10. Support battery-saving settings.
+11. Allow Gateway users to disconnect at any time.
+12. Report gateway usage to the backend.
+
+Synchronization:
+
+- Upload pending messages.
+- Download pending messages.
+- Synchronize contacts where authorized.
+- Synchronize account data.
+- Synchronize verified wallet transactions.
+- Update delivery receipts.
+
+IMPORTANT:
+
+Implement application-level gateway forwarding only.
+
+Do not claim that a normal Android app can transparently route all Internet traffic from other phones. Do not use VPNService or system tethering without an explicitly designed and authorized implementation.
+
+Never allow the gateway to read encrypted private messages.
+
+Never expose the backend's admin credentials to gateway devices.
+
+Do not automatically consume mobile data.
+
+TEST:
+
+1. A and B have no Internet.
+2. C has Internet.
+3. A sends a message to an online account through B and C.
+4. Verify server delivery.
+5. Test gateway disconnection.
+6. Test synchronization after reconnection.
+7. Verify data usage limits.
+
+Stop after Phase 6.
+
+### Phase 7 — Firebase Backend & Account System
+
+Backend Development
+
+![Backend with Firebase: A Production-Ready Flutter Guide](https://images.openai.com/static-rsc-4/HzEux2G-gA_PaFXrGKxVfsTE0CoVo0uOlda_IH_r0a0cBGpsSGfnVSp_QeeyIzzxJ0Cq4DbXoFgsXTRHqFl09NWpah_bbXXz7WUUWHdVEM5ysz_wUZ46HTASm_o2H0k5eeZQdzOqlXRca9Zc8OvTUDeclEpFzDMgZ-RrVZduirIGm7hFUcCvHWRldaXmBF7M?purpose=fullsize)
+
+PHASE 7 — FIREBASE BACKEND INTEGRATION
+
+Integrate the MESH CONNECT Android application with Firebase.
+
+Use:
+- Firebase Authentication
+- Firebase Realtime Database
+- Firebase Cloud Functions
+- Firebase Cloud Messaging
+- Firebase Security Rules
+
+Requirements:
+
+1. Account registration.
+2. Account login.
+3. Unique Mesh ID registration.
+4. Public profile management.
+5. Device registration.
+6. Contact synchronization.
+7. Online presence.
+8. Cloud message synchronization.
+9. Gateway registration.
+10. Call signaling.
+11. Call history.
+12. Secure token transaction APIs.
+
+Create backend modules:
+
+- userService
+- identityService
+- presenceService
+- messagingService
+- gatewayService
+- callService
+- walletService
+- notificationService
+
+Database structure:
+
+Users/{uid}
+Devices/{deviceId}
+Contacts/{uid}
+Messages/{messageId}
+Calls/{callId}
+Wallets/{uid}
+Transactions/{transactionId}
+Gateways/{gatewayId}
+RelayReports/{reportId}
+
+Security requirements:
+
+- Validate Firebase authentication.
+- Apply strict Realtime Database Rules.
+- Never allow users to modify their own token balance directly.
+- Perform financial-style transactions through trusted backend logic.
+- Validate transaction IDs.
+- Prevent duplicate transactions.
+- Validate all incoming requests.
+- Apply rate limits.
+
+Offline Requirements:
+
+Firebase is not required for direct local communication.
+
+When Firebase is unavailable, local communication must continue where a wireless path exists.
+
+Do not show fake online presence when a device is only locally reachable.
+
+Use server timestamps for trusted cloud events.
+
+Provide Firebase setup instructions.
+
+Do not invent Firebase credentials or configuration values.
+
+Build and test all backend integration.
+
+Stop after Phase 7.
+
+### Phase 8 — Voice Calling System
+
+এবার Calling তৈরি হবে। দুটি আলাদা ব্যবস্থা থাকবে: Online এবং Offline।
+
+![Incoming call smartphone interface vector template](https://images.openai.com/static-rsc-4/yTVWlfE7hJUbUiY6PpRTfPzJui8M6QC59PL7gMN3mzYF42JLtIwGdoa1_FxVHSgobYaK0w20aFkgIbUozuuvac5TDHjMeiHNhVpw6NwT4Ue51McFLYkwbin9jJ6F4cW14uOqOlUW0DgrD90m-Ipaz8qZ4oT-uXS3xqoKOrGp283ENAGTd47WyQYPnWRYvFVo?purpose=fullsize)
+
+![Tech: फोनमध्ये कॉल आणि डायलर सेटिंग अचानक बदलण्यामागे नेमके काय कारण? बदल शक्य आहे का? - Marathi News | Tech: What is the exact reason behind the sudden change in call and dialer settings in the phone? Is the change possible? | Latest Tech News at Lokmat.com](https://images.openai.com/static-rsc-4/aSDnAkVOT-rPkv7Jr8BBjv8t5mFKYoV1IIxc9glHiaK6aN6zokZd0Vo3-vYvHR9VdpXi5YdyIsrWCriU0s3BRKLs6OBQohEWxATnyjLty8flkXLw4vib63DvyfGUIy2bo3XaVDy5xlgccCKKv0ehvlhEEsNyS9VB4HmWz3AZeHCj12_DP4tYqADOJhg5TOPW?purpose=fullsize)
+
+![AI 콜센터 시대, AI 전화 응대가 콜센터 아웃소싱을 대체할 수 있을까?](https://images.openai.com/static-rsc-4/Z3C6Npt2TTIr_tSse2OtyjwS6HwQb4y5ymzZKFLXQoMqwwkOKvsYD_CW456RyK63lPiiTPR0dJEx5bxyrA-kjGUINhc25242orZikFTLbRPZu9uxvdGBhIIII8KvGGK6wmXL972vgKT4TSfIxRVoJ53i0VDba6l6GDylW42VkR04EGg5YL97fa1Ysy5ciqg6?purpose=fullsize)
+
+![NoraFlow - #1 Nail Salon Booking Software | Online Scheduling](https://images.openai.com/static-rsc-4/MY_u6_FYOQW1682Mgh58xjZrwvthxrA8lmqWMELVCgmbVgSZHjh_134_6kBt5v_8j03N3LRn9fFkUhNQwQgp9-xF2jeI1-gfHIuvDuCPlyBAzqUgeLzTw7bLadW7qaO1LV5l6xsRPO2F9Y4y2p8-W74pkbEtlqxNSxj-BpEDJ7ulitpDdhhp_zDVt8hI-MAJ?purpose=fullsize)
+
+![AT&T Motivate 3 (EABF22206A) - Call Features - AT&T](https://images.openai.com/static-rsc-4/EBphVKZoIpedrNDcIf04X9p9Bsgk2BR8aKTkfwR74nv9DhtWgtUFGe0mNG9dqXumULX8PSP7oX7yqnPX8qa-245j8HcKRKUChgs81B2PS3qabzZLiqVAsnw17WOfw3vfbJLsDiVQUJuNdwZDMC7oAfdT14pctea8GpiotPCF6s9CzJI-rqX23a_zZmJssCFq?purpose=fullsize)
+
+![Get the DialLink iOS and Android Mobile Apps | DialLink](https://images.openai.com/static-rsc-4/OeeAV1Vvr5u_aJ-8AzHdPoNM3vVnmF4_rPnDz_SMWosgYSFu9AnnnM0Hojnulfx5eZUwwSzacfDdqiM1toh0yZ52nFvHURrTqxatdEJ9TiXHOb3q-2Z7cbOlsw1ThkTE3Kb7JWHvEI1G4AnrCLXVFpTecwUJLa5190IOlfCBBg9NQ4s-Nog7GqA2T-14RpWm?purpose=fullsize)
+
+![Taskly.AI](https://images.openai.com/static-rsc-4/r-Upmn5INgPQMsuFr5paKKPxBWKXAplJMKbZUosZv4OqzZYP2mfpCeRziIXi6LL03LCl7kh4hQATmjCbgg87wFWjjKUupcAwca7VNJLEf7HrKqIXnhfuJk5yu9pYfUOhdyYjN0L7P6biatpjrrH82RvHi-xUxPmGLSf-FFHiJGKuyn82l-fLkXpIZF0bFOHH?purpose=fullsize)
+
+PHASE 8 — ONLINE AND OFFLINE VOICE CALLING
+
+Implement two independent voice communication modes.
+
+MODE A — ONLINE VOICE CALL
+
+Use WebRTC.
+
+Requirements:
+- Call initiation
+- Incoming call notification
+- Accept / Reject
+- Audio permissions
+- Microphone management
+- Mute
+- Speaker
+- Call duration
+- Call termination
+- Reconnection handling
+- Call history
+- Backend signaling
+- ICE candidate exchange
+- STUN/TURN configuration
+
+MODE B — DIRECT OFFLINE VOICE CALL
+
+Goal:
+Two nearby MESH CONNECT devices should be able to exchange voice data without SIM or Internet.
+
+Use a dedicated local audio transport.
+
+Investigate and implement a supported Android audio capture/playback pipeline.
+
+Potential components:
+- AudioRecord
+- AudioTrack
+- Opus codec
+- Wi-Fi Direct sockets or a suitable Nearby Connections streaming transport
+
+Requirements:
+- Audio capture
+- Voice encoding
+- Packet transmission
+- Audio buffering
+- Packet loss handling
+- Jitter management
+- Audio playback
+- Call termination
+
+Do not assume WebRTC automatically provides offline multi-hop calling.
+
+Do not claim multi-hop voice support until it is implemented and tested.
+
+MODE C — MULTI-HOP VOICE EXPERIMENT
+
+After direct offline calling works, investigate relaying real-time encrypted audio packets through intermediate nodes.
+
+Measure:
+- Round-trip latency
+- Packet loss
+- Jitter
+- Audio quality
+- Battery usage
+- Connection stability
+
+Set practical limits and clearly report when a route is unsuitable for voice.
+
+IMPORTANT:
+Incoming calls cannot be guaranteed when a phone is completely disconnected from every communication path or its application is not running a permitted listening mechanism.
+
+Do not create fake incoming call notifications.
+
+Test on actual Android devices.
+
+Stop after Phase 8.
+
+### Phase 9 — Token Wallet, Rewards & Admin Panel
+
+![Bunny Coin | Milo Solutions](https://images.openai.com/static-rsc-4/VcxM7SAdIDBZS2sbIf64CmI-UwQC8ciPypsi-VngzOsD8DQMhb13tHkX_9693zIRVBLyW1I8AJKO5eJImHfijbtTsKxMold46Vj8roW6Y1aopIAvqi19A3o9oQfU35KAaB4lSDowT7Qq8C7yIIzJjCJ1Lm2n-RpmwW2abiW7ZQPDk2GABg42mjR8OPyiLSQj?purpose=fullsize)
+
+PHASE 9 — TOKEN WALLET, REWARDS AND ADMIN PANEL
+
+Implement the MESH CONNECT internal token economy.
+
+USER WALLET:
+
+- Token Balance
+- Total Earned
+- Total Spent
+- Call Charges
+- Relay Rewards
+- Gateway Rewards
+- Transaction History
+
+TOKEN RULES:
+
+- All final balances must be controlled by the backend.
+- Local transactions must remain pending until verified.
+- Use unique transaction IDs.
+- Prevent duplicate reward claims.
+- Validate actual gateway and relay usage.
+- Maintain an immutable transaction ledger.
+- Implement atomic balance updates.
+- Support refunds and adjustments.
+
+ADMIN PANEL:
+
+Create a responsive web-based admin panel.
+
+Admin sections:
+
+1. Dashboard
+2. User Management
+3. Device Management
+4. Mesh Network Statistics
+5. Gateway Management
+6. Relay Statistics
+7. Token Management
+8. Transaction History
+9. Call History
+10. Abuse Reports
+11. Security Logs
+12. App Configuration
+
+Admin dashboard must display:
+- Total Users
+- Active Users
+- Registered Devices
+- Active Gateways
+- Verified Relay Activity
+- Total Calls
+- Total Messages
+- Token Transactions
+
+SECURITY:
+
+- Role-based access control.
+- Admin-only operations.
+- Secure server-side validation.
+- Audit logs.
+- No hardcoded admin credentials.
+
+Do not reward a device merely because it claims to have forwarded a packet.
+
+Implement reward verification and anti-fraud measures.
+
+Build, test and document the admin system.
+
+Stop after Phase 9.
+
+### Phase 10 — Complete Testing, Security & Production Release
+
+Final Phase
+
+PHASE 10 — FINAL QA, SECURITY AUDIT AND RELEASE
+
+Perform a complete technical audit of MESH CONNECT.
+
+TESTING:
+
+1. Registration without Internet.
+2. Registration with Internet.
+3. Direct device discovery.
+4. Direct offline messaging.
+5. Multi-hop messaging.
+6. Relay disconnection.
+7. Alternative route recovery.
+8. Store-and-forward delivery.
+9. Gateway functionality.
+10. Cloud synchronization.
+11. Online voice calling.
+12. Direct offline voice calling.
+13. Wallet transactions.
+14. Relay rewards.
+15. Gateway rewards.
+16. Battery consumption.
+17. Background execution.
+18. Android permission handling.
+19. Application restart recovery.
+20. Security and privacy.
+
+DEVICE TESTING:
+
+Use multiple physical Android devices.
+
+Test:
+- Android 10
+- Android 11
+- Android 12
+- Android 13
+- Android 14
+- Android 15
+- Android 16 where supported
+
+Do not claim a device/version is supported without testing.
+
+SECURITY AUDIT:
+
+- Encryption
+- Authentication
+- Private key protection
+- Packet validation
+- Routing loop prevention
+- Replay protection
+- Firebase Rules
+- Wallet transaction integrity
+- Gateway isolation
+- Privacy and consent
+
+PERFORMANCE:
+
+Measure:
+- Device discovery time
+- Connection establishment time
+- Message delivery time
+- Multi-hop delay
+- Packet delivery ratio
+- Battery consumption
+- Data consumption
+- Voice latency
+- Memory usage
+
+RELEASE:
+
+1. Resolve all build errors.
+2. Run unit tests.
+3. Run integration tests.
+4. Run Android lint.
+5. Prepare release signing.
+6. Prepare ProGuard/R8 configuration.
+7. Prepare app icon.
+8. Prepare Play Store screenshots.
+9. Prepare privacy policy.
+10. Prepare Google Play Data Safety information.
+
+Produce:
+
+- FINAL_TECHNICAL_AUDIT.md
+- TEST_REPORT.md
+- RELEASE_CHECKLIST.md
+- KNOWN_LIMITATIONS.md
+- PROJECT_SETUP_GUIDE.md
+
+Never report a feature as complete unless it has passed its relevant tests.
+
+Do not hide known limitations.
+
+Generate a signed release build only after the user approves the release process.
+
+Stop after Phase 10 and provide the final report.
+
+### ১৯. AI Agent-কে কীভাবে Prompt দেবেন?
+
+এই ক্রমে কাজ করবেন:
+
+### আপনার কাজের সঠিক ক্রম
+
+* Master Development Prompt দিন।
+
+* Phase 0 দিন এবং Project Audit করান।
+
+* Phase 0 সফল হলে Phase 1 দিন।
+
+* প্রতিটি Phase-এর Build ও Test Result পরীক্ষা করুন।
+
+* কোনো Error থাকলে পরবর্তী Phase-এ যাবেন না।
+
+* প্রতিটি Phase-এর শেষে Project Backup রাখুন।
+
+* Phase 10-এর পরে Production Release প্রস্তুত করুন।
+
+### Agent-এর কাজ শেষ হলে এই Verification Prompt দেবেন
+
+PROJECT VERIFICATION PROMPT — MESH CONNECT
+
+Review the entire current MESH CONNECT project.
+
+Do not add new features.
+
+Inspect whether every previously approved development phase has actually been implemented.
+
+For every feature, classify it as:
+
+1. COMPLETED AND TESTED
+2. IMPLEMENTED BUT NOT TESTED
+3. PARTIALLY IMPLEMENTED
+4. MOCK / PLACEHOLDER ONLY
+5. NOT IMPLEMENTED
+6. BLOCKED BY ANDROID OR HARDWARE LIMITATION
+
+Inspect:
+- Kotlin source files
+- Gradle dependencies
+- AndroidManifest.xml
+- Room Database
+- Wireless transport implementation
+- Mesh routing
+- Gateway implementation
+- Firebase integration
+- Voice calling
+- Wallet security
+- Admin panel
+- Android permissions
+- Background execution
+- Encryption
+
+Run the available build and test commands.
+
+Do not fabricate test results.
+
+Create a detailed MESH_CONNECT_VERIFICATION_REPORT.md.
+
+Identify:
+- Missing code
+- Broken functionality
+- Duplicate implementations
+- Security vulnerabilities
+- Build errors
+- Unimplemented requirements
+- Real-device testing requirements
+
+Do not delete or rewrite working code.
+
+Wait for approval before making major changes.
+
+### আমার পক্ষ থেকে কয়েকটি গুরুত্বপূর্ণ নির্দেশনা
+
+1\. প্রথমে শুধু Android App তৈরি করুন। Admin Panel পরে করবেন।
+
+2\. শুরুতেই Firebase বাধ্যতামূলক করবেন না। Local Mesh যেন Firebase ছাড়াই কাজ করে।
+
+3\. Google Nearby Connections দিয়ে Direct Connection পরীক্ষা করুন। Multi-Hop Routing নিজে Implement করতে হবে।
+
+4\. ১০০ কিমি Coverage-এর প্রতিশ্রুতি দেবেন না। বাস্তবে Relay Infrastructure লাগবে।
+
+5\. Token Wallet প্রথমে তৈরি করলেও Real Money Withdrawal চালু করবেন না।
+
+6\. AI Agent-কে কখনোই একসঙ্গে সব Phase-এর কোড লিখতে বলবেন না।
+
+### আপনার কাছে আমার একটি প্রশ্ন
+
+আপনি কোন AI Coding Agent দিয়ে এই Project তৈরি করবেন?
+
+১. কোন AI Agent ব্যবহার করবেন?
+
+Gemini Code Assist
+
+Claude Code
+
+Cursor AI
+
+GitHub Copilot
+
+Antigravity
+
+অন্য AI Agent
+
+২. Android Studio Project-এর অবস্থা কী?
+
+New Android Studio Project
+
+আগের Project আছে
+
+AI Agent নিজে Project তৈরি করবে
+
+৩. কোন UI Technology চান?
+
+Kotlin + Jetpack Compose (আমার সুপারিশ)
+
+Kotlin + XML
+
+জমা দিন
+
+এগুলো জানলে আপনার নির্বাচিত Agent অনুযায়ী আরও নির্দিষ্ট Prompt, Build Commands, Firebase Setup এবং Error Fixing Instructions সাজানো যাবে।
