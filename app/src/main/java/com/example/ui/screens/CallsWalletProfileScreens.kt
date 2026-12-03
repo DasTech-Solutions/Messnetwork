@@ -24,10 +24,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.CallMade
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
@@ -149,14 +151,40 @@ fun CallsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     accentColor = ElectricCyan.copy(alpha = 0.35f),
                 ) {
-                    Text(
-                        text = "Direct Offline Voice Pipeline",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "1. Local Mesh Call (Active)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        StatusSignalPill(label = "NO SIM • FREE", color = EmeraldLink)
+                    }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Captures AudioRecord PCM frames, streams via UDP port 8989 over Wi-Fi Direct / LAN NSD, and plays remote voice through AudioTrack without SIM or Internet.",
+                        text = "Phone A ↔ Phone B direct bidirectional 16kHz PCM audio (UDP port 8989) over Wi-Fi Direct or LAN without Internet or SIM.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "2. Long-Range Gateway Call",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = AmberRelay,
+                        )
+                        StatusSignalPill(label = "2.00 MESH/MIN", color = AmberRelay)
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "A → B → Gateway 🌐 → Server voice bridging requires dedicated low-latency WebRTC media relays; text & location already bridge via Gateway.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -530,8 +558,13 @@ private fun CallControlCircle(
 @Composable
 fun WalletScreen(
     uiState: MeshUiState,
+    onSyncCloudClaims: () -> Unit,
+    onLinkGoogleAccount: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val meshId = uiState.profile?.meshId ?: "MESH-LOCAL"
+    val isLinked = uiState.cloudSync.isSignedIn
+
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier
@@ -548,13 +581,48 @@ fun WalletScreen(
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
-                        text = "In-App Reward Points • Server-Authoritative Verification",
+                        text = "Device-ID Offline Ledger + Optional Server Verification",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
+            // Primary Device-ID Wallet Card (zero login required)
+            item {
+                MeshPanelCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    accentColor = ElectricCyan.copy(alpha = 0.45f),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "DEVICE-ID LOCAL LEDGER",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ElectricCyan,
+                        )
+                        StatusSignalPill(label = meshId, color = EmeraldLink)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "${"%.2f".format(uiState.localDeviceTokenPoints)} MESH",
+                        style = MaterialTheme.typography.displaySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Anchored to your hardware Keystore Device ID — works immediately offline with zero login. Pending claims: ${"%.2f".format(uiState.pendingTokenClaims)} MESH.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // Server-Verified Cloud Balance Card
             item {
                 MeshPanelCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -566,25 +634,66 @@ fun WalletScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "VERIFIED SERVER BALANCE",
+                            text = "SERVER-VERIFIED BALANCE",
                             style = MaterialTheme.typography.labelSmall,
                             color = AmberRelay,
                         )
-                        StatusSignalPill(label = "READ-ONLY CLIENT", color = SkyPulse)
+                        StatusSignalPill(
+                            label = if (isLinked) "CLOUD LINKED" else "OFFLINE ONLY",
+                            color = if (isLinked) SkyPulse else AmberRelay,
+                        )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "${"%.2f".format(uiState.verifiedTokenBalance)} MESH",
-                        style = MaterialTheme.typography.displaySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontFamily = JetBrainsMonoFontFamily),
                         color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Pending Unverified Relay Claims: ${"%.2f".format(uiState.pendingTokenClaims)} MESH",
+                        text = if (isLinked) {
+                            "Synced with ${uiState.cloudSync.userEmail.ifBlank { "Cloud Server" }} • ${uiState.cloudSync.cloudClaims.size} cloud claim(s) logged."
+                        } else {
+                            "Link a Google account whenever you have Internet to settle offline relay proofs against the trusted backend ledger."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    if (isLinked) {
+                        OutlinedButton(
+                            onClick = onSyncCloudClaims,
+                            enabled = uiState.hasInternet && !uiState.cloudSync.isSyncing,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("wallet_sync_claims_button"),
+                        ) {
+                            Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                if (uiState.hasInternet) "Sync Relay & Gateway Proofs to Server"
+                                else "Connect Internet to Sync Proofs",
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = onLinkGoogleAccount,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ElectricCyan,
+                                contentColor = NavyAbyss,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("wallet_link_google_button"),
+                        ) {
+                            Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Sign in with Google to Verify & Sync Balance")
+                        }
+                    }
                 }
             }
 
@@ -604,7 +713,7 @@ fun WalletScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Client devices can never mint or edit their own token balance. Relay and gateway forwarding proofs remain pending until verified by the trusted backend ledger (Phase 7/9). Real-money withdrawal is intentionally disabled.",
+                                text = "Device-ID local points track offline relay/gateway proofs transparently, while client devices can never self-edit their server-verified balance. Final settlement happens only on the trusted backend.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -711,6 +820,8 @@ fun ProfileAndSettingsScreen(
     onToggleDarkTheme: (Boolean) -> Unit,
     onOpenGateway: () -> Unit,
     onOpenContacts: () -> Unit,
+    onLinkGoogleAccount: () -> Unit,
+    onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -921,6 +1032,58 @@ fun ProfileAndSettingsScreen(
                 }
             }
 
+            // Optional Cloud Account Link / Sign Out
+            item {
+                MeshPanelCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Cloud Gateway & Backup Account",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = if (uiState.cloudSync.isSignedIn) {
+                                    uiState.cloudSync.userEmail.ifBlank { "Google Account Linked" }
+                                } else {
+                                    "Offline Device-ID Mode (No login required)"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (uiState.cloudSync.isSignedIn) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        if (uiState.cloudSync.isSignedIn) {
+                            OutlinedButton(
+                                onClick = onSignOut,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.testTag("profile_sign_out_button"),
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Sign Out", color = RoseAlert)
+                            }
+                        } else {
+                            Button(
+                                onClick = onLinkGoogleAccount,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ElectricCyan,
+                                    contentColor = NavyAbyss,
+                                ),
+                                modifier = Modifier.testTag("profile_link_google_button"),
+                            ) {
+                                Text("Link Google")
+                            }
+                        }
+                    }
+                }
+            }
+
             // Honest Engineering & Security Notice
             item {
                 MeshPanelCard(modifier = Modifier.fillMaxWidth()) {
@@ -935,7 +1098,7 @@ fun ProfileAndSettingsScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Offline-first core active: Android Keystore ECDH + AES-256-GCM, Room v2 local DB, Wi-Fi Direct + LAN NSD discovery, Foreground Relay Service, and UDP PCM direct voice. Multi-kilometer range requires physical intermediate relay hardware.",
+                                text = "Hybrid Community Mesh active: Zero-login Device-ID Keystore ECDH + AES-256-GCM, Room local DB, BLE + Wi-Fi Direct + LAN NSD discovery, Foreground Relay Service, privacy-first Encrypted Location Pins, UDP PCM direct voice, and optional Firestore Cloud Gateway Bridge.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

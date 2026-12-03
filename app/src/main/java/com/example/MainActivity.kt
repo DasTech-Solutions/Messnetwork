@@ -43,8 +43,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,8 +55,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -62,9 +68,16 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.data.cloud.CloudMeshRepository
+import com.example.data.local.MeshDatabase
+import com.example.data.repository.MeshRepository
 import com.example.mesh.ActiveCallPhase
 import com.example.security.MeshIdentityCrypto
 import com.example.ui.MeshViewModel
+import com.example.ui.auth.attemptAutoSignIn
+import com.example.ui.auth.authStateFlow
+import com.example.ui.auth.onGoogleSignInClicked
+import com.example.ui.auth.signOutGoogle
 import com.example.ui.components.MeshQrCodeCard
 import com.example.ui.screens.CallsScreen
 import com.example.ui.screens.ChatListScreen
@@ -80,6 +93,9 @@ import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.WalletScreen
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.MeshConnectTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 
 object MeshRoutes {
     const val HOME = "home"
@@ -116,13 +132,66 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MeshConnectRootApp()
+            MeshConnectAuthGate()
         }
     }
 }
 
 @Composable
-fun MeshConnectRootApp(viewModel: MeshViewModel = viewModel()) {
+fun MeshConnectAuthGate() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val auth = remember { Firebase.auth }
+    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    val user = currentUser
+
+    // Silently restore an already-authorized Google session if online, without ever blocking offline Device-ID usage
+    LaunchedEffect(Unit) {
+        if (auth.currentUser == null) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = {},
+                onUnauthenticated = {},
+                scope = scope,
+            )
+        }
+    }
+
+    val sessionKey = user?.uid ?: "local_device_session"
+    key(sessionKey) {
+        val viewModel: MeshViewModel = viewModel(
+            key = sessionKey,
+            factory = viewModelFactory {
+                initializer {
+                    val app = checkNotNull(this[APPLICATION_KEY]) {
+                        "APPLICATION_KEY missing from CreationExtras"
+                    }
+                    val localDb = MeshDatabase.getInstance(app)
+                    val cloudRepo = if (user != null) {
+                        val databaseId = app.getString(R.string.firestore_database_id)
+                        val firestore = FirebaseFirestore.getInstance(databaseId)
+                        CloudMeshRepository(firestore)
+                    } else {
+                        null
+                    }
+                    MeshViewModel(
+                        appContext = app.applicationContext,
+                        repository = MeshRepository(localDb, app.applicationContext),
+                        cloudRepository = cloudRepo,
+                        currentUserId = user?.uid,
+                        currentUserEmail = user?.email.orEmpty(),
+                    )
+                }
+            },
+        )
+        MeshConnectRootApp(viewModel = viewModel)
+    }
+}
+
+@Composable
+fun MeshConnectRootApp(viewModel: MeshViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val useDarkTheme = uiState.profile?.useDarkTheme != false
 
@@ -147,6 +216,8 @@ fun MeshConnectRootApp(viewModel: MeshViewModel = viewModel()) {
 @Composable
 private fun MeshMainScaffold(viewModel: MeshViewModel) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -155,6 +226,7 @@ private fun MeshMainScaffold(viewModel: MeshViewModel) {
 
     var showQrDialog by rememberSaveable { mutableStateOf(false) }
     var pendingCallTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingLocationShare by remember { mutableStateOf<Triple<String, Boolean, String>?>(null) }
 
     val wirelessPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
@@ -179,6 +251,26 @@ private fun MeshMainScaffold(viewModel: MeshViewModel) {
         },
     )
 
+    val locationPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+        onResult = { results ->
+            val pending = pendingLocationShare
+            pendingLocationShare = null
+            if (pending != null) {
+                val anyGranted = results.values.any { it }
+                if (anyGranted) {
+                    viewModel.sendEncryptedLocationPin(
+                        peerMeshId = pending.first,
+                        preferExact = pending.second && (results[Manifest.permission.ACCESS_FINE_LOCATION] == true),
+                        label = pending.third,
+                    )
+                } else {
+                    viewModel.showBanner("Location permission denied — no coordinates were accessed or shared.")
+                }
+            }
+        },
+    )
+
     fun toggleMeshWithPermissionCheck() {
         if (uiState.radioState.isMeshRadioActive) {
             viewModel.stopMeshRadio()
@@ -199,6 +291,59 @@ private fun MeshMainScaffold(viewModel: MeshViewModel) {
         } else {
             pendingCallTarget = peerMeshId to peerName
             audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    fun triggerOptionalGoogleSignIn() {
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = {
+                viewModel.showBanner("Google Account linked — Cloud Gateway & Server Wallet active.")
+            },
+            onAuthError = { msg ->
+                viewModel.showBanner(msg)
+            },
+            scope = scope,
+            onAuthCancelled = {
+                viewModel.showBanner("Continuing in offline Device-ID mode.")
+            },
+        )
+    }
+
+    fun triggerOptionalGoogleSignIn() {
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = {
+                viewModel.showBanner("Google Account linked — Cloud Gateway & Server Wallet active.")
+            },
+            onAuthError = { msg ->
+                viewModel.showBanner(msg)
+            },
+            scope = scope,
+            onAuthCancelled = {
+                viewModel.showBanner("Continuing in offline Device-ID mode.")
+            },
+        )
+    }
+
+    fun launchEncryptedLocationShare(peerMeshId: String, preferExact: Boolean, label: String) {
+        val hasPerm = if (preferExact) {
+            viewModel.locationHelper.hasFinePermission()
+        } else {
+            viewModel.locationHelper.hasCoarsePermission() || viewModel.locationHelper.hasFinePermission()
+        }
+        if (hasPerm) {
+            viewModel.sendEncryptedLocationPin(peerMeshId, preferExact, label)
+        } else {
+            pendingLocationShare = Triple(peerMeshId, preferExact, label)
+            val perms = if (preferExact) {
+                arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
+            } else {
+                arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+            locationPermLauncher.launch(perms)
         }
     }
 
@@ -374,6 +519,9 @@ private fun MeshMainScaffold(viewModel: MeshViewModel) {
                                 isDirectPeerConnected = uiState.connectedPeerCount > 0,
                                 onBack = { navController.popBackStack() },
                                 onSendMessage = { text -> viewModel.sendEncryptedMessage(peerId, text) },
+                                onSendLocationPin = { preferExact, label ->
+                                    launchEncryptedLocationShare(peerId, preferExact, label)
+                                },
                                 onRetryMessage = { msgId -> viewModel.retryMessage(msgId) },
                                 onClearConversation = { viewModel.clearConversation(peerId) },
                                 onStartVoiceCall = { launchOfflineCallWithPermission(peerId, peerName) },
@@ -409,7 +557,11 @@ private fun MeshMainScaffold(viewModel: MeshViewModel) {
                         }
 
                         composable(MeshRoutes.WALLET) {
-                            WalletScreen(uiState = uiState)
+                            WalletScreen(
+                                uiState = uiState,
+                                onSyncCloudClaims = { viewModel.syncGatewayBridgeToCloud() },
+                                onLinkGoogleAccount = { triggerOptionalGoogleSignIn() },
+                            )
                         }
 
                         composable(MeshRoutes.GATEWAY) {
@@ -418,6 +570,11 @@ private fun MeshMainScaffold(viewModel: MeshViewModel) {
                                 onBack = { navController.popBackStack() },
                                 onToggleGateway = { viewModel.toggleGateway(it) },
                                 onLimitChanged = { viewModel.setGatewayDailyLimitMb(it) },
+                                onSyncCloudGateway = { viewModel.syncGatewayBridgeToCloud() },
+                                onLinkGoogleAccount = { triggerOptionalGoogleSignIn() },
+                                onMarkCloudPacketDelivered = { id, hops ->
+                                    viewModel.markCloudPacketDelivered(id, hops)
+                                },
                             )
                         }
 
@@ -434,6 +591,11 @@ private fun MeshMainScaffold(viewModel: MeshViewModel) {
                                 onToggleDarkTheme = { viewModel.toggleDarkTheme(it) },
                                 onOpenGateway = { navController.navigate(MeshRoutes.GATEWAY) },
                                 onOpenContacts = { navController.navigate(MeshRoutes.CONTACTS) },
+                                onLinkGoogleAccount = { triggerOptionalGoogleSignIn() },
+                                onSignOut = {
+                                    viewModel.stopMeshRadio()
+                                    signOutGoogle(credentialManager, scope)
+                                },
                             )
                         }
                     }

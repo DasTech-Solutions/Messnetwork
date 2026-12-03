@@ -299,6 +299,67 @@ fun HomeDashboardScreen(
                 }
             }
 
+            // 3-Tier Hybrid Mesh Role & Path Banner
+            item {
+                val role = uiState.hybridRole
+                val roleColor = when (role) {
+                    com.example.mesh.HybridNodeRole.GATEWAY -> EmeraldLink
+                    com.example.mesh.HybridNodeRole.RELAY -> AmberRelay
+                    com.example.mesh.HybridNodeRole.OFFLINE -> SkyPulse
+                }
+                MeshPanelCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_hybrid_role_card"),
+                    accentColor = roleColor.copy(alpha = 0.5f),
+                    onClick = onOpenGateway,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Active Node Role: ${role.title}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = role.summary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        StatusSignalPill(
+                            label = role.shortBadge,
+                            color = roleColor,
+                            pulsing = role == com.example.mesh.HybridNodeRole.GATEWAY,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Offline → Relay → Gateway → Cloud Server",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                            color = ElectricCyan,
+                        )
+                        Text(
+                            text = "${uiState.cloudSync.cloudPackets.size} bridged",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EmeraldLink,
+                        )
+                    }
+                }
+            }
+
             // 2x2 Telemetry Grid
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

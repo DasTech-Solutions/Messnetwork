@@ -3,6 +3,15 @@ package com.example.mesh
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
+import android.bluetooth.le.AdvertiseCallback
+import android.bluetooth.le.AdvertiseData
+import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.BluetoothLeAdvertiser
+import android.bluetooth.le.BluetoothLeScanner
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -20,6 +29,7 @@ import android.net.wifi.p2p.WifiP2pDevice
 import android.net.wifi.p2p.WifiP2pManager
 import android.os.Build
 import android.os.Looper
+import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +52,8 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.nio.charset.StandardCharsets
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 enum class InternetLinkState {
@@ -55,7 +67,7 @@ data class DiscoveredPeer(
     val endpointId: String,
     val deviceName: String,
     val meshIdHint: String,
-    val transport: String, // WIFI_DIRECT, LOCAL_NSD
+    val transport: String, // WIFI_DIRECT, LOCAL_NSD, BLE, DIRECT_SOCKET
     val isConnected: Boolean,
     val signalStatus: String,
     val hostAddress: String? = null,
@@ -67,6 +79,7 @@ data class HardwareRadioState(
     val internetState: InternetLinkState = InternetLinkState.OFFLINE,
     val isWifiEnabled: Boolean = false,
     val isBluetoothEnabled: Boolean = false,
+    val isBleActive: Boolean = false,
     val isWifiDirectSupported: Boolean = false,
     val isMeshRadioActive: Boolean = false,
     val isDiscovering: Boolean = false,
@@ -98,11 +111,11 @@ interface MeshTransport {
 }
 
 /**
- * Dual-transport Android local mesh transport:
- * 1. Wi-Fi Direct (WifiP2pManager) for off-grid device-to-device links without any AP/router.
- * 2. Local DNS-SD / mDNS (NsdManager `_meshconnect._tcp.`) for zero-Internet local Wi-Fi / hotspot peer discovery.
- * 3. TCP socket server (port 8988) tracking both Group Owner and Client peer hosts cleanly,
- *    fixing the GO self-send edge case and routing packets by Mesh ID -> IP mapping.
+ * Tri-transport Android local mesh transport:
+ * 1. Bluetooth Low Energy (BLE) beacon advertising & scanning for low-power Mesh ID discovery.
+ * 2. Wi-Fi Direct (WifiP2pManager) for off-grid device-to-device links without any AP/router.
+ * 3. Local DNS-SD / mDNS (NsdManager `_meshconnect._tcp.`) + TCP socket server (port 8988)
+ *    for zero-Internet local Wi-Fi / hotspot peer discovery & multi-hop encrypted packet transfer.
  */
 class AndroidWirelessTransport(
     private val context: Context,
@@ -111,6 +124,9 @@ class AndroidWirelessTransport(
     companion object {
         const val MESH_SOCKET_PORT = 8988
         const val NSD_SERVICE_TYPE = "_meshconnect._tcp."
+        val MESH_BLE_SERVICE_UUID: ParcelUuid = ParcelUuid(
+            UUID.fromString("8F3A4B2C-9E11-4A7D-B2C1-00000000C0DE"),
+        )
     }
 
     private val appContext = context.applicationContext
@@ -148,10 +164,61 @@ class AndroidWirelessTransport(
     private var nsdRegisteredName: String? = null
     private var nsdDiscoveryRunning = false
 
+    private var bleScanner: BluetoothLeScanner? = null
+    private var bleAdvertiser: BluetoothLeAdvertiser? = null
+    private var bleScanning = false
+    private var bleAdvertising = false
+
     private val p2pPeers = ConcurrentHashMap<String, DiscoveredPeer>()
     private val nsdPeers = ConcurrentHashMap<String, DiscoveredPeer>()
+    private val blePeers = ConcurrentHashMap<String, DiscoveredPeer>()
     private val meshIdToHost = ConcurrentHashMap<String, String>()
     private val activeHosts = ConcurrentHashMap.newKeySet<String>()
+
+    private val bleAdvertiseCallback = object : AdvertiseCallback() {
+        override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
+            bleAdvertising = true
+            _radioState.update { it.copy(isBleActive = true) }
+        }
+
+        override fun onStartFailure(errorCode: Int) {
+            bleAdvertising = false
+            _radioState.update { it.copy(isBleActive = bleScanning) }
+        }
+    }
+
+    private val bleScanCallback = object : ScanCallback() {
+        override fun onScanResult(callbackType: Int, result: ScanResult?) {
+            val scanResult = result ?: return
+            val record = scanResult.scanRecord ?: return
+            val rawBytes = record.getServiceData(MESH_BLE_SERVICE_UUID)
+            val idSuffix = rawBytes?.toString(StandardCharsets.UTF_8)?.trim().orEmpty()
+            val candidateMeshId = when {
+                idSuffix.startsWith("MESH-") -> idSuffix
+                idSuffix.isNotBlank() -> "MESH-$idSuffix"
+                else -> "BLE-${scanResult.device?.address?.takeLast(5)?.replace(":", "")?.uppercase() ?: "NODE"}"
+            }
+            if (candidateMeshId.equals(localMeshId, ignoreCase = true)) return
+
+            val endpointKey = "ble-${scanResult.device?.address ?: candidateMeshId}"
+            val knownHost = meshIdToHost[candidateMeshId.uppercase()]
+            blePeers[endpointKey] = DiscoveredPeer(
+                endpointId = endpointKey,
+                deviceName = record.deviceName?.takeIf { it.isNotBlank() } ?: "Mesh BLE Node",
+                meshIdHint = candidateMeshId,
+                transport = "BLE",
+                isConnected = knownHost != null,
+                signalStatus = "BLE Beacon (${scanResult.rssi} dBm)",
+                hostAddress = knownHost,
+            )
+            publishMergedPeers()
+        }
+
+        override fun onScanFailed(errorCode: Int) {
+            bleScanning = false
+            _radioState.update { it.copy(isBleActive = bleAdvertising) }
+        }
+    }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = updateInternetState()
@@ -384,6 +451,35 @@ class AndroidWirelessTransport(
         }
     }
 
+    private fun hasBleScanPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.BLUETOOTH_SCAN,
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(
+                    appContext,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun hasBleAdvertisePermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.BLUETOOTH_ADVERTISE,
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
     override fun refreshRadioCapabilities() {
         updateInternetState()
         val wifiEnabled = runCatching { wifiManager?.isWifiEnabled == true }.getOrDefault(false)
@@ -395,6 +491,7 @@ class AndroidWirelessTransport(
             it.copy(
                 isWifiEnabled = wifiEnabled,
                 isBluetoothEnabled = btEnabled,
+                isBleActive = bleScanning || bleAdvertising,
                 isWifiDirectSupported = p2pSupported,
                 missingPermissions = missing,
                 connectedSocketHosts = activeHosts.size,
@@ -405,7 +502,7 @@ class AndroidWirelessTransport(
     @SuppressLint("MissingPermission")
     override fun startMeshDiscovery(): Result<Unit> {
         refreshRadioCapabilities()
-        if (!hasDiscoveryPermissions()) {
+        if (!hasDiscoveryPermissions() && !hasBleScanPermission()) {
             val missing = getMissingRuntimePermissions()
             val msg = "Nearby wireless permissions required before scanning."
             _radioState.update { it.copy(statusMessage = msg, missingPermissions = missing) }
@@ -431,20 +528,26 @@ class AndroidWirelessTransport(
 
         startPacketServerIfNeeded()
         startNsdAdvertisingAndDiscovery()
+        startBleBeaconAndScan()
         MeshForegroundService.startOrUpdate(
             appContext,
             localMeshId,
-            "Scanning Wi-Fi Direct & Local NSD peers",
+            "Scanning BLE, Wi-Fi Direct & Local NSD peers",
         )
 
         val manager = wifiP2pManager
         val channel = wifiP2pChannel
-        if (manager == null || channel == null) {
+        if (manager == null || channel == null || !hasDiscoveryPermissions()) {
             _radioState.update {
                 it.copy(
                     isMeshRadioActive = true,
-                    isDiscovering = nsdDiscoveryRunning,
-                    statusMessage = "Local NSD & socket listener active (Wi-Fi Direct hardware absent).",
+                    isDiscovering = nsdDiscoveryRunning || bleScanning,
+                    isBleActive = bleScanning || bleAdvertising,
+                    statusMessage = if (bleScanning || bleAdvertising) {
+                        "BLE Beacon + Local NSD & socket listener active."
+                    } else {
+                        "Local NSD & socket listener active (Wi-Fi Direct unavailable)."
+                    },
                 )
             }
             return Result.success(Unit)
@@ -454,7 +557,8 @@ class AndroidWirelessTransport(
             it.copy(
                 isMeshRadioActive = true,
                 isDiscovering = true,
-                statusMessage = "Scanning Wi-Fi Direct & Local LAN peers...",
+                isBleActive = bleScanning || bleAdvertising,
+                statusMessage = "Scanning BLE, Wi-Fi Direct & Local LAN peers...",
             )
         }
 
@@ -466,20 +570,22 @@ class AndroidWirelessTransport(
                         _radioState.update {
                             it.copy(
                                 isDiscovering = true,
-                                statusMessage = "Mesh radio active — Wi-Fi Direct + Local NSD listening",
+                                isBleActive = bleScanning || bleAdvertising,
+                                statusMessage = "Mesh radio active — BLE + Wi-Fi Direct + Local NSD listening",
                             )
                         }
                     }
 
                     override fun onFailure(reasonCode: Int) {
                         val reason = when (reasonCode) {
-                            WifiP2pManager.P2P_UNSUPPORTED -> "Local NSD active (Wi-Fi Direct unsupported)"
-                            WifiP2pManager.BUSY -> "Radio busy — Local NSD listening"
-                            else -> "Enable Wi-Fi to discover physical peers (code $reasonCode)"
+                            WifiP2pManager.P2P_UNSUPPORTED -> "BLE & Local NSD active (Wi-Fi Direct unsupported)"
+                            WifiP2pManager.BUSY -> "Radio busy — BLE & Local NSD listening"
+                            else -> "BLE/NSD active • Enable Wi-Fi for P2P peers (code $reasonCode)"
                         }
                         _radioState.update {
                             it.copy(
-                                isDiscovering = nsdDiscoveryRunning,
+                                isDiscovering = nsdDiscoveryRunning || bleScanning,
+                                isBleActive = bleScanning || bleAdvertising,
                                 statusMessage = reason,
                             )
                         }
@@ -496,6 +602,7 @@ class AndroidWirelessTransport(
         if (manager != null && channel != null) {
             runCatching { manager.stopPeerDiscovery(channel, null) }
         }
+        stopBleBeaconAndScan()
         stopNsd()
         stopPacketServer()
         MeshForegroundService.stop(appContext)
@@ -503,6 +610,7 @@ class AndroidWirelessTransport(
             it.copy(
                 isMeshRadioActive = false,
                 isDiscovering = false,
+                isBleActive = false,
                 statusMessage = "Mesh radio stopped by user.",
             )
         }
@@ -514,6 +622,20 @@ class AndroidWirelessTransport(
         if (nsdPeer?.hostAddress != null) {
             activeHosts.add(nsdPeer.hostAddress)
             _peerLinkEstablished.tryEmit(nsdPeer.hostAddress)
+            return Result.success(Unit)
+        }
+
+        val blePeer = blePeers[endpointId]
+        if (blePeer != null) {
+            val resolvedHost = blePeer.hostAddress ?: meshIdToHost[blePeer.meshIdHint.uppercase()]
+            if (!resolvedHost.isNullOrBlank()) {
+                activeHosts.add(resolvedHost)
+                _peerLinkEstablished.tryEmit(resolvedHost)
+                return Result.success(Unit)
+            }
+            _radioState.update {
+                it.copy(statusMessage = "BLE peer ${blePeer.meshIdHint} detected — keep Wi-Fi Direct or LAN active to open data link.")
+            }
             return Result.success(Unit)
         }
 
@@ -552,6 +674,7 @@ class AndroidWirelessTransport(
         meshIdToHost.clear()
         p2pPeers.clear()
         nsdPeers.clear()
+        blePeers.clear()
         publishMergedPeers()
         _radioState.update {
             it.copy(groupOwnerAddress = null, isGroupOwner = false, connectedSocketHosts = 0)
@@ -627,6 +750,64 @@ class AndroidWirelessTransport(
         }
     }
 
+    @SuppressLint("MissingPermission")
+    private fun startBleBeaconAndScan() {
+        val adapter = bluetoothManager?.adapter ?: return
+        if (!adapter.isEnabled) return
+
+        if (hasBleAdvertisePermission()) {
+            runCatching {
+                val advertiser = adapter.bluetoothLeAdvertiser
+                if (advertiser != null && !bleAdvertising) {
+                    bleAdvertiser = advertiser
+                    val settings = AdvertiseSettings.Builder()
+                        .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_POWER)
+                        .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)
+                        .setConnectable(false)
+                        .build()
+                    val shortIdBytes = localMeshId.takeLast(6).toByteArray(StandardCharsets.UTF_8)
+                    val data = AdvertiseData.Builder()
+                        .setIncludeDeviceName(false)
+                        .addServiceUuid(MESH_BLE_SERVICE_UUID)
+                        .addServiceData(MESH_BLE_SERVICE_UUID, shortIdBytes)
+                        .build()
+                    advertiser.startAdvertising(settings, data, bleAdvertiseCallback)
+                }
+            }
+        }
+
+        if (hasBleScanPermission()) {
+            runCatching {
+                val scanner = adapter.bluetoothLeScanner
+                if (scanner != null && !bleScanning) {
+                    bleScanner = scanner
+                    val filter = ScanFilter.Builder()
+                        .setServiceUuid(MESH_BLE_SERVICE_UUID)
+                        .build()
+                    val settings = ScanSettings.Builder()
+                        .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
+                        .build()
+                    scanner.startScan(listOf(filter), settings, bleScanCallback)
+                    bleScanning = true
+                    _radioState.update { it.copy(isBleActive = true) }
+                }
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun stopBleBeaconAndScan() {
+        if (bleScanning) {
+            runCatching { bleScanner?.stopScan(bleScanCallback) }
+            bleScanning = false
+        }
+        if (bleAdvertising) {
+            runCatching { bleAdvertiser?.stopAdvertising(bleAdvertiseCallback) }
+            bleAdvertising = false
+        }
+        _radioState.update { it.copy(isBleActive = false) }
+    }
+
     private fun startNsdAdvertisingAndDiscovery() {
         val manager = nsdManager ?: return
         runCatching {
@@ -696,15 +877,16 @@ class AndroidWirelessTransport(
     }
 
     private fun publishMergedPeers() {
-        val merged = (nsdPeers.values + p2pPeers.values)
-            .distinctBy { it.hostAddress ?: it.endpointId }
+        val merged = (nsdPeers.values + p2pPeers.values + blePeers.values)
             .sortedByDescending { it.isConnected }
+            .distinctBy { it.hostAddress ?: it.meshIdHint.uppercase() }
         _discoveredPeers.value = merged
         _radioState.update {
             it.copy(
                 connectedSocketHosts = activeHosts.size,
+                isBleActive = bleScanning || bleAdvertising,
                 statusMessage = if (merged.isEmpty()) {
-                    if (it.isDiscovering) "Scanning nearby Wi-Fi Direct & LAN nodes (0 found)" else it.statusMessage
+                    if (it.isDiscovering) "Scanning BLE, Wi-Fi Direct & LAN nodes (0 found)" else it.statusMessage
                 } else {
                     "Discovered ${merged.size} peer(s) • ${activeHosts.size} direct socket link(s)"
                 },

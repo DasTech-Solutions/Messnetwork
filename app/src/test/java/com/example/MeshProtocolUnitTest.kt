@@ -198,4 +198,48 @@ class MeshProtocolUnitTest {
 
         assertTrue(aliceKey.encoded.contentEquals(bobKey.encoded))
     }
+
+    @Test
+    fun hybridNodeRoleResolvesGatewayRelayAndOfflineProperly() {
+        assertEquals(
+            com.example.mesh.HybridNodeRole.GATEWAY,
+            com.example.mesh.HybridNodeRole.resolve(hasInternet = true, gatewayEnabled = true, relayEnabled = true),
+        )
+        assertEquals(
+            com.example.mesh.HybridNodeRole.RELAY,
+            com.example.mesh.HybridNodeRole.resolve(hasInternet = false, gatewayEnabled = true, relayEnabled = true),
+        )
+        assertEquals(
+            com.example.mesh.HybridNodeRole.RELAY,
+            com.example.mesh.HybridNodeRole.resolve(hasInternet = true, gatewayEnabled = false, relayEnabled = true),
+        )
+        assertEquals(
+            com.example.mesh.HybridNodeRole.OFFLINE,
+            com.example.mesh.HybridNodeRole.resolve(hasInternet = false, gatewayEnabled = false, relayEnabled = false),
+        )
+    }
+
+    @Test
+    fun locationSharePayloadEncodesParsesAndRespectsCoarseRounding() {
+        val coarseLat = com.example.mesh.LocationPrivacyHelper.roundTo(22.572646, 2)
+        val coarseLng = com.example.mesh.LocationPrivacyHelper.roundTo(88.363895, 2)
+        assertEquals(22.57, coarseLat, 0.0001)
+        assertEquals(88.36, coarseLng, 0.0001)
+
+        val payload = com.example.mesh.LocationSharePayload(
+            precision = "COARSE",
+            latitude = coarseLat,
+            longitude = coarseLng,
+            label = "Village North Gate",
+            capturedAt = 1764681234000L,
+        )
+        val encoded = payload.encodeBody()
+        val parsed = com.example.mesh.LocationSharePayload.tryParseBody(encoded)
+        assertNotNull(parsed)
+        assertEquals("COARSE", parsed?.precision)
+        assertEquals(22.57, parsed?.latitude ?: 0.0, 0.0001)
+        assertEquals(88.36, parsed?.longitude ?: 0.0, 0.0001)
+        assertEquals("Village North Gate", parsed?.label)
+    }
 }
+

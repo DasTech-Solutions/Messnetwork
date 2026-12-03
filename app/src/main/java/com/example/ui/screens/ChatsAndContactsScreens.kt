@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -36,7 +37,9 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
@@ -54,6 +57,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -77,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ContactEntity
 import com.example.data.local.MessageEntity
+import com.example.mesh.LocationSharePayload
 import com.example.security.MeshIdentityCrypto
 import com.example.ui.MeshUiState
 import com.example.ui.components.MeshEmptyState
@@ -323,6 +328,7 @@ fun IndividualChatScreen(
     isDirectPeerConnected: Boolean,
     onBack: () -> Unit,
     onSendMessage: (String) -> Unit,
+    onSendLocationPin: (preferExact: Boolean, label: String) -> Unit,
     onRetryMessage: (String) -> Unit,
     onClearConversation: () -> Unit,
     onStartVoiceCall: () -> Unit,
@@ -331,6 +337,7 @@ fun IndividualChatScreen(
     var draft by rememberSaveable { mutableStateOf("") }
     var inspectedMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
+    var showLocationDialog by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     LaunchedEffect(messages.size) {
@@ -477,9 +484,22 @@ fun IndividualChatScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                IconButton(
+                    onClick = { showLocationDialog = true },
+                    modifier = Modifier
+                        .size(44.dp)
+                        .testTag("chat_share_location_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LocationOn,
+                        contentDescription = "Share encrypted location pin",
+                        tint = EmeraldLink,
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
@@ -516,6 +536,74 @@ fun IndividualChatScreen(
                 }
             }
         }
+    }
+
+    if (showLocationDialog) {
+        var preferExact by rememberSaveable { mutableStateOf(false) }
+        var pinLabel by rememberSaveable { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showLocationDialog = false },
+            title = { Text("Share Encrypted Location Pin") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Coordinates are encrypted end-to-end (ECDH + AES-256-GCM). Relay and Gateway nodes cannot see your location. No background tracking is ever used.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (preferExact) "Exact GPS Pin" else "Coarse Privacy Grid (~1.1 km)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (preferExact) AmberRelay else EmeraldLink,
+                            )
+                            Text(
+                                text = if (preferExact) "Precise coordinates for emergency/meetup"
+                                else "Recommended: hides exact street address",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = preferExact,
+                            onCheckedChange = { preferExact = it },
+                            modifier = Modifier.testTag("location_exact_switch"),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = pinLabel,
+                        onValueChange = { pinLabel = it },
+                        label = { Text("Optional Landmark Label") },
+                        placeholder = { Text("e.g. Village North Gate / Relay Point") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSendLocationPin(preferExact, pinLabel)
+                        showLocationDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EmeraldLink,
+                        contentColor = NavyAbyss,
+                    ),
+                    modifier = Modifier.testTag("location_confirm_send_button"),
+                ) {
+                    Text("Encrypt & Send Pin")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLocationDialog = false }) { Text("Cancel") }
+            },
+        )
     }
 
     inspectedMessage?.let { msg ->
@@ -627,11 +715,62 @@ private fun MessageBubble(
                 .clickable(onClick = onInspect)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            Text(
-                text = message.body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            val locationPin = remember(message.body) { LocationSharePayload.tryParseBody(message.body) }
+            if (locationPin != null) {
+                val context = LocalContext.current
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LocationOn,
+                        contentDescription = null,
+                        tint = EmeraldLink,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = if (locationPin.precision == "EXACT") "Encrypted GPS Pin" else "Encrypted Area (~1.1 km)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EmeraldLink,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                if (locationPin.label.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = locationPin.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "${"%.4f".format(locationPin.latitude)}, ${"%.4f".format(locationPin.longitude)}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                    color = ElectricCyan,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = {
+                        val geoUri = Uri.parse(
+                            "geo:${locationPin.latitude},${locationPin.longitude}?q=${locationPin.latitude},${locationPin.longitude}(${Uri.encode(locationPin.label.ifBlank { "Mesh Location Pin" })})",
+                        )
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, geoUri)) }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Open in Maps", style = MaterialTheme.typography.labelSmall)
+                }
+            } else {
+                Text(
+                    text = message.body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
             Spacer(modifier = Modifier.height(6.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,

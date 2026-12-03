@@ -1,0 +1,269 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny everything not explicitly authorized below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserNode(data) {
+      return data.userId is string &&
+        data.userId == request.auth.uid &&
+        isValidId(data.userId) &&
+        data.meshId is string &&
+        data.meshId.size() >= 6 &&
+        data.meshId.size() <= 32 &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 60 &&
+        data.publicKeyBase64 is string &&
+        data.publicKeyBase64.size() <= 512 &&
+        data.nodeRole in ['GATEWAY', 'RELAY', 'OFFLINE'] &&
+        data.relayEnabled is bool &&
+        data.gatewayEnabled is bool &&
+        data.gatewayDailyLimitMb is int &&
+        data.gatewayDailyLimitMb >= 10 &&
+        data.gatewayDailyLimitMb <= 1000 &&
+        data.verifiedTokenBalance is number &&
+        data.verifiedTokenBalance >= 0 &&
+        data.verifiedTokenBalance <= 1000000 &&
+        (!('deviceLabel' in data) || (data.deviceLabel is string && data.deviceLabel.size() <= 120)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudContact(data) {
+      return data.userId is string &&
+        data.userId == request.auth.uid &&
+        isValidId(data.userId) &&
+        data.meshId is string &&
+        data.meshId.size() >= 6 &&
+        data.meshId.size() <= 32 &&
+        isValidId(data.meshId) &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 60 &&
+        data.publicKeyBase64 is string &&
+        data.publicKeyBase64.size() <= 512 &&
+        data.verified is bool &&
+        data.blocked is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudPacket(data) {
+      return data.userId is string &&
+        data.userId == request.auth.uid &&
+        isValidId(data.userId) &&
+        data.senderMeshId is string &&
+        data.senderMeshId.size() >= 6 &&
+        data.senderMeshId.size() <= 32 &&
+        data.receiverMeshId is string &&
+        data.receiverMeshId.size() >= 6 &&
+        data.receiverMeshId.size() <= 32 &&
+        data.packetType in ['TEXT', 'LOCATION', 'GATEWAY_SYNC'] &&
+        data.encryptedPayload is string &&
+        data.encryptedPayload.size() >= 1 &&
+        data.encryptedPayload.size() <= 4096 &&
+        data.hopCount is int &&
+        data.hopCount >= 0 &&
+        data.hopCount <= 10 &&
+        data.ttl is int &&
+        data.ttl >= 0 &&
+        data.ttl <= 10 &&
+        data.gatewayMeshId is string &&
+        data.gatewayMeshId.size() >= 6 &&
+        data.gatewayMeshId.size() <= 32 &&
+        data.status in ['QUEUED_CLOUD', 'DELIVERED_MESH'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRelayClaim(data) {
+      return data.userId is string &&
+        data.userId == request.auth.uid &&
+        isValidId(data.userId) &&
+        data.meshId is string &&
+        data.meshId.size() >= 6 &&
+        data.meshId.size() <= 32 &&
+        data.claimType in ['RELAY_REWARD', 'GATEWAY_REWARD', 'CALL_CHARGE'] &&
+        data.packetId is string &&
+        data.packetId.size() >= 4 &&
+        data.packetId.size() <= 128 &&
+        data.hopCount is int &&
+        data.hopCount >= 0 &&
+        data.hopCount <= 10 &&
+        data.bytesRelayed is int &&
+        data.bytesRelayed >= 0 &&
+        data.bytesRelayed <= 1048576 &&
+        data.requestedAmount is number &&
+        data.requestedAmount > 0 &&
+        data.requestedAmount <= 10 &&
+        data.status == 'PENDING_SERVER_VERIFY' &&
+        data.description is string &&
+        data.description.size() >= 1 &&
+        data.description.size() <= 240 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // --- Collection Rules ---
+
+    // 1. User Hybrid Node Profile & Read-Only Server Balance
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll([
+          'userId', 'meshId', 'displayName', 'publicKeyBase64',
+          'nodeRole', 'relayEnabled', 'gatewayEnabled',
+          'gatewayDailyLimitMb', 'verifiedTokenBalance',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'meshId', 'displayName', 'publicKeyBase64',
+          'nodeRole', 'relayEnabled', 'gatewayEnabled',
+          'gatewayDailyLimitMb', 'verifiedTokenBalance',
+          'deviceLabel', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().verifiedTokenBalance == 0 &&
+        isValidUserNode(incoming());
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserNode(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().verifiedTokenBalance == existing().verifiedTokenBalance &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'meshId', 'displayName', 'publicKeyBase64', 'nodeRole',
+          'relayEnabled', 'gatewayEnabled', 'gatewayDailyLimitMb',
+          'deviceLabel', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // 2. Cloud-Synced Verified Mesh Contacts
+      match /cloud_contacts/{contactId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(contactId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(contactId) &&
+          incoming().meshId == contactId &&
+          incoming().keys().hasAll([
+            'userId', 'meshId', 'displayName', 'publicKeyBase64',
+            'verified', 'blocked', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'meshId', 'displayName', 'publicKeyBase64',
+            'verified', 'blocked', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidCloudContact(incoming());
+
+        allow update: if isOwner(userId) &&
+          isValidId(contactId) &&
+          isValidCloudContact(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().meshId == existing().meshId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'publicKeyBase64', 'verified', 'blocked', 'updatedAt'
+          ]);
+      }
+
+      // 3. Gateway-Bridged Zero-Knowledge Encrypted Packets
+      match /cloud_packets/{packetId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(packetId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(packetId) &&
+          incoming().status == 'QUEUED_CLOUD' &&
+          incoming().keys().hasAll([
+            'userId', 'senderMeshId', 'receiverMeshId', 'packetType',
+            'encryptedPayload', 'hopCount', 'ttl', 'gatewayMeshId',
+            'status', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'senderMeshId', 'receiverMeshId', 'packetType',
+            'encryptedPayload', 'hopCount', 'ttl', 'gatewayMeshId',
+            'status', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidCloudPacket(incoming());
+
+        // Terminal State Locking: Delivered packets cannot be mutated
+        allow update: if isOwner(userId) &&
+          isValidId(packetId) &&
+          isValidCloudPacket(incoming()) &&
+          existing().status != 'DELIVERED_MESH' &&
+          incoming().userId == existing().userId &&
+          incoming().senderMeshId == existing().senderMeshId &&
+          incoming().receiverMeshId == existing().receiverMeshId &&
+          incoming().packetType == existing().packetType &&
+          incoming().encryptedPayload == existing().encryptedPayload &&
+          incoming().gatewayMeshId == existing().gatewayMeshId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'hopCount', 'updatedAt'
+          ]);
+      }
+
+      // 4. Immutable Pending Relay/Gateway Token Claims (Anti-Fraud)
+      match /relay_claims/{claimId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(claimId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(claimId) &&
+          incoming().keys().hasAll([
+            'userId', 'meshId', 'claimType', 'packetId',
+            'hopCount', 'bytesRelayed', 'requestedAmount',
+            'status', 'description', 'createdAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'meshId', 'claimType', 'packetId',
+            'hopCount', 'bytesRelayed', 'requestedAmount',
+            'status', 'description', 'createdAt'
+          ]) &&
+          isValidRelayClaim(incoming());
+
+        // Client can NEVER self-verify or edit claims after submission
+        allow update: if false;
+
+        allow delete: if isOwner(userId) &&
+          isValidId(claimId) &&
+          existing().status == 'PENDING_SERVER_VERIFY';
+      }
+    }
+  }
+}

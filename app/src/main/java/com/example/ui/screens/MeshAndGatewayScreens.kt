@@ -101,7 +101,7 @@ fun MeshNetworkScreen(
                             color = MaterialTheme.colorScheme.onBackground,
                         )
                         Text(
-                            text = "Wi-Fi Direct + Local NSD • Multi-Hop Router • Queue",
+                            text = "BLE + Wi-Fi Direct + Local NSD • Multi-Hop Router • Queue",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -139,10 +139,24 @@ fun MeshNetworkScreen(
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        StatusSignalPill(
-                            label = if (radio.isWifiEnabled) "WI-FI ON" else "WI-FI OFF",
-                            color = if (radio.isWifiEnabled) EmeraldLink else RoseAlert,
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StatusSignalPill(
+                                label = when {
+                                    radio.isBleActive -> "BLE SCAN"
+                                    radio.isBluetoothEnabled -> "BLE ON"
+                                    else -> "BLE OFF"
+                                },
+                                color = when {
+                                    radio.isBleActive -> ElectricCyan
+                                    radio.isBluetoothEnabled -> EmeraldLink
+                                    else -> RoseAlert
+                                },
+                            )
+                            StatusSignalPill(
+                                label = if (radio.isWifiEnabled) "WI-FI ON" else "WI-FI OFF",
+                                color = if (radio.isWifiEnabled) EmeraldLink else RoseAlert,
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
@@ -223,7 +237,7 @@ fun MeshNetworkScreen(
                     MeshEmptyState(
                         icon = Icons.Default.Sensors,
                         title = "No Nearby Devices Detected Yet",
-                        subtitle = "Install Mesh Connect on a second physical Android phone within Wi-Fi Direct or local Wi-Fi range and tap Start Mesh on both devices. Emulators cannot detect physical RF peers.",
+                        subtitle = "Install Mesh Connect on 2–3 physical Android phones (no SIM needed), turn on Wi-Fi + Bluetooth, and tap Start Mesh on each device. Emulators cannot detect physical RF peers.",
                         actionLabel = if (radio.isMeshRadioActive) "Rescan Now" else "Start Mesh Radio",
                         actionTag = "mesh_empty_scan_cta",
                         onAction = onToggleMeshRadio,
@@ -351,6 +365,46 @@ fun MeshNetworkScreen(
                 }
             }
 
+            // 3-Phone Field Test Guide
+            item {
+                MeshPanelCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    accentColor = SkyPulse.copy(alpha = 0.35f),
+                ) {
+                    Text(
+                        text = "3-Phone Multi-Hop Prototype Guide (A → B → C)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = SkyPulse,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "1. Phone A (Offline Edge): Turn off mobile data, add Phone C's Mesh ID, tap Start Mesh.\n2. Phone B (Middle Relay): Keep Relay Mode ON and stay in Wi-Fi/BLE range of A & C.\n3. Phone C (Online Gateway): Keep Internet + Gateway ON to receive relayed messages or bridge packets to Cloud Server.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // 3-Phone Field Test Guide
+            item {
+                MeshPanelCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    accentColor = SkyPulse.copy(alpha = 0.35f),
+                ) {
+                    Text(
+                        text = "3-Phone Multi-Hop Prototype Guide (A → B → C)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = SkyPulse,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "1. Phone A (Offline Edge): Turn off mobile data, add Phone C's Mesh ID, tap Start Mesh.\n2. Phone B (Middle Relay): Keep Relay Mode ON and stay in Wi-Fi/BLE range of A & C.\n3. Phone C (Online Gateway): Keep Internet + Gateway ON to receive relayed messages or bridge packets to Cloud Server.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             // Store-and-Forward Queue
             item {
                 Text(
@@ -428,6 +482,9 @@ fun GatewayDashboardScreen(
     onBack: () -> Unit,
     onToggleGateway: (Boolean) -> Unit,
     onLimitChanged: (Int) -> Unit,
+    onSyncCloudGateway: () -> Unit,
+    onLinkGoogleAccount: () -> Unit,
+    onMarkCloudPacketDelivered: (packetId: String, hopCount: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val profile = uiState.profile
@@ -435,6 +492,7 @@ fun GatewayDashboardScreen(
     val limitMb = profile?.gatewayDailyLimitMb ?: 100
     val usedMb = (profile?.gatewayUsedKb ?: 0L) / 1024f
     val progress = (usedMb / limitMb.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val cloud = uiState.cloudSync
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -463,7 +521,7 @@ fun GatewayDashboardScreen(
                             color = MaterialTheme.colorScheme.onBackground,
                         )
                         Text(
-                            text = "Consent-controlled app packet bridge",
+                            text = "Hybrid Mesh ↔ Cloud Server Bridge (${uiState.hybridRole.title})",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -496,10 +554,10 @@ fun GatewayDashboardScreen(
                                 )
                                 Text(
                                     text = when (internet) {
-                                        InternetLinkState.WIFI -> "Connected via Wi-Fi (Ready to bridge)"
-                                        InternetLinkState.CELLULAR -> "Connected via Mobile Data (Watch cap)"
+                                        InternetLinkState.WIFI -> "Connected via Wi-Fi (Ready to bridge to Cloud Server)"
+                                        InternetLinkState.CELLULAR -> "Connected via Mobile Data (Watch daily cap)"
                                         InternetLinkState.OTHER -> "Active Internet Uplink"
-                                        InternetLinkState.OFFLINE -> "No Internet — Gateway unavailable"
+                                        InternetLinkState.OFFLINE -> "No Internet — Acting as ${uiState.hybridRole.title}"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -523,12 +581,12 @@ fun GatewayDashboardScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Enable Gateway Mode",
+                                text = "Enable Gateway User Mode",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "Forwards ONLY authenticated Mesh Connect app packets. Never opens general tethering or exposes device data.",
+                                text = "Forwards ONLY AES-256-GCM encrypted Mesh Connect app packets to Cloud Server. Never opens general tethering.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -574,10 +632,143 @@ fun GatewayDashboardScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Forwarded today: ${"%.2f".format(usedMb)} MB of $limitMb MB • Pending bridge packets: ${uiState.pendingPackets.size}",
+                        text = "Forwarded today: ${"%.2f".format(usedMb)} MB of $limitMb MB • Local queue: ${uiState.pendingPackets.size} • Cloud bridged: ${cloud.cloudPackets.size}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+
+            // Live Cloud Server Bridge Card
+            item {
+                MeshPanelCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    accentColor = ElectricCyan.copy(alpha = 0.45f),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.CloudUpload, contentDescription = null, tint = SkyPulse)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "Cloud Server Bridge (Firestore)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = if (cloud.isSignedIn) {
+                                        cloud.userEmail.ifBlank { "Authenticated Gateway Session" }
+                                    } else {
+                                        "Optional: Link Google Account to upload offline mesh envelopes"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (cloud.isSignedIn) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        StatusSignalPill(
+                            label = when {
+                                !cloud.isSignedIn -> "UNLINKED"
+                                cloud.cloudProfile != null -> "CONNECTED"
+                                else -> "READY"
+                            },
+                            color = when {
+                                !cloud.isSignedIn -> AmberRelay
+                                cloud.cloudProfile != null -> EmeraldLink
+                                else -> SkyPulse
+                            },
+                        )
+                    }
+                    if (!cloud.cloudError.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Sync notice: ${cloud.cloudError}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = RoseAlert,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    if (cloud.isSignedIn) {
+                        Button(
+                            onClick = onSyncCloudGateway,
+                            enabled = !cloud.isSyncing && uiState.hasInternet,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ElectricCyan,
+                                contentColor = NavyAbyss,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("gateway_sync_cloud_button"),
+                        ) {
+                            Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                if (cloud.isSyncing) "Syncing Encrypted Envelopes..."
+                                else "Bridge Queued Packets & Sync Cloud Server",
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = onLinkGoogleAccount,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ElectricCyan,
+                                contentColor = NavyAbyss,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("gateway_link_google_button"),
+                        ) {
+                            Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Sign in with Google to Connect Cloud Server")
+                        }
+                    }
+                }
+            }
+
+            if (cloud.cloudPackets.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Cloud-Bridged Encrypted Packets (${cloud.cloudPackets.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                items(cloud.cloudPackets, key = { it.id }) { pkt ->
+                    MeshPanelCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${pkt.senderMeshId} → ${pkt.receiverMeshId}",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "${pkt.packetType} • ${pkt.status} • Hops: ${pkt.hopCount}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (pkt.status == "DELIVERED_MESH") EmeraldLink else AmberRelay,
+                                )
+                            }
+                            if (pkt.status == "QUEUED_CLOUD") {
+                                OutlinedButton(
+                                    onClick = { onMarkCloudPacketDelivered(pkt.id, (pkt.hopCount + 1L).toInt()) },
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Text("Mark Delivered", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -596,34 +787,13 @@ fun GatewayDashboardScreen(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "Strict Privacy & Zero-Knowledge Forwarding",
+                                text = "Honest RF Range & Zero-Knowledge Forwarding",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Gateway devices only relay AES-256-GCM encrypted Mesh Connect envelopes to the backend when Phase 7 cloud sync is attached. Private chat content remains unreadable to gateway nodes.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-
-            item {
-                MeshPanelCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.CloudUpload, contentDescription = null, tint = SkyPulse)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "Cloud Backend Bridge Status",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = "Offline-first local mesh mode active. Connect Firebase backend (Phase 7) to enable server-verified sync & gateway reward settlement.",
+                                text = "A phone's Bluetooth/Wi-Fi Direct cannot directly reach 10–100 km alone. Long-distance village coverage works through intermediate Relay phones or dedicated relay nodes forming a hop chain to a Gateway User with Internet. All payloads remain AES-256-GCM encrypted end-to-end.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

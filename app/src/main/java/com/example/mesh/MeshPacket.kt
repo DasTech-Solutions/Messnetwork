@@ -1,16 +1,94 @@
 package com.example.mesh
 
 import android.util.Base64
+import java.util.Locale
 import java.util.UUID
+
+/**
+ * Three-tier Hybrid Mesh Network node role:
+ * - GATEWAY (Green): Has Internet uplink + Gateway Mode enabled -> bridges offline mesh to Cloud Server.
+ * - RELAY (Amber): No Internet (or Gateway off) + Relay Mode enabled -> forwards multi-hop packets.
+ * - OFFLINE (Blue): Edge node entering the network through nearby Relay/Gateway hops.
+ */
+enum class HybridNodeRole(
+    val title: String,
+    val shortBadge: String,
+    val summary: String,
+) {
+    GATEWAY(
+        title = "Gateway User",
+        shortBadge = "GATEWAY",
+        summary = "Internet uplink active — bridges encrypted mesh traffic to Cloud Server",
+    ),
+    RELAY(
+        title = "Relay User",
+        shortBadge = "RELAY",
+        summary = "Offline intermediate node — forwards encrypted multi-hop packets",
+    ),
+    OFFLINE(
+        title = "Offline User",
+        shortBadge = "OFFLINE",
+        summary = "No Internet — communicates via nearby Relay/Gateway hops & local queue",
+    );
+
+    companion object {
+        fun resolve(hasInternet: Boolean, gatewayEnabled: Boolean, relayEnabled: Boolean): HybridNodeRole {
+            return when {
+                hasInternet && gatewayEnabled -> GATEWAY
+                relayEnabled -> RELAY
+                else -> OFFLINE
+            }
+        }
+    }
+}
 
 enum class MeshPacketType {
     HELLO,
     TEXT,
+    LOCATION,
     ACK,
     ROUTE_REQ,
     ROUTE_REP,
     GATEWAY_SYNC,
     VOICE_SIGNAL,
+}
+
+/**
+ * Privacy-first encrypted location payload carried inside AES-256-GCM envelopes.
+ * Relays and Gateway nodes never read coordinates.
+ */
+data class LocationSharePayload(
+    val precision: String, // COARSE (~1.1km privacy grid) or EXACT (GPS pin)
+    val latitude: Double,
+    val longitude: Double,
+    val label: String = "",
+    val capturedAt: Long = System.currentTimeMillis(),
+) {
+    fun encodeBody(): String {
+        val safeLabel = label.replace("|", " ").replace("\n", " ").trim().take(60)
+        val latStr = String.format(Locale.US, "%.5f", latitude)
+        val lngStr = String.format(Locale.US, "%.5f", longitude)
+        return "$PREFIX|$precision|$latStr|$lngStr|$safeLabel|$capturedAt"
+    }
+
+    companion object {
+        const val PREFIX = "MESH_LOC"
+
+        fun tryParseBody(body: String): LocationSharePayload? {
+            if (!body.startsWith("$PREFIX|")) return null
+            val parts = body.split("|")
+            if (parts.size < 5) return null
+            val lat = parts[2].toDoubleOrNull() ?: return null
+            val lng = parts[3].toDoubleOrNull() ?: return null
+            return LocationSharePayload(
+                precision = if (parts[1] == "EXACT") "EXACT" else "COARSE",
+                latitude = lat,
+                longitude = lng,
+                label = parts.getOrNull(4).orEmpty(),
+                capturedAt = parts.getOrNull(5)?.toLongOrNull() ?: System.currentTimeMillis(),
+            )
+        }
+    }
 }
 
 data class PeerHelloPayload(

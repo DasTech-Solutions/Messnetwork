@@ -40,6 +40,10 @@ sealed class IncomingWireEvent {
         val signal: VoiceSignalPayload,
     ) : IncomingWireEvent()
 
+    data class GatewayBridgeCandidate(
+        val packet: MeshPacket,
+    ) : IncomingWireEvent()
+
     data object None : IncomingWireEvent()
 }
 
@@ -180,6 +184,7 @@ class MeshRepository(
     suspend fun createOutgoingEncryptedMessage(
         peerMeshId: String,
         plaintext: String,
+        packetType: MeshPacketType = MeshPacketType.TEXT,
         sendDirectly: (MeshPacket) -> Boolean,
     ): MessageEntity {
         val profile = ensureLocalIdentity()
@@ -197,7 +202,7 @@ class MeshRepository(
             messageId = messageId,
             senderId = profile.meshId,
             receiverId = peerMeshId,
-            messageType = MeshPacketType.TEXT,
+            messageType = packetType,
             encryptedPayload = encrypted,
             ttl = profile.maxHopTtl,
             hopCount = 0,
@@ -227,6 +232,47 @@ class MeshRepository(
             enqueuePending(packet)
         }
         return entity
+    }
+
+    suspend fun getPendingPacketsOnce(): List<PendingPacketEntity> =
+        db.pendingPacketDao().getPendingPacketsOnce()
+
+    suspend fun markPacketBridgedToCloud(packetId: String, gatewayMeshId: String) {
+        db.messageDao().updateMessageStatus(
+            messageId = packetId,
+            status = "SENT",
+            hopCount = 1,
+            routeTrace = "$gatewayMeshId -> Cloud Server Bridge",
+        )
+        db.pendingPacketDao().deletePacket(packetId)
+    }
+
+    suspend fun importCloudContactIfMissing(
+        meshId: String,
+        displayName: String,
+        publicKeyBase64: String,
+        verified: Boolean,
+        blocked: Boolean,
+    ) {
+        val existing = db.contactDao().getContactById(meshId)
+        if (existing == null) {
+            val fp = if (publicKeyBase64.isNotBlank()) {
+                MeshIdentityCrypto.fingerprintFromPublicKey(publicKeyBase64)
+            } else {
+                "KEY-EXCHANGE-PENDING"
+            }
+            db.contactDao().upsertContact(
+                ContactEntity(
+                    meshId = meshId,
+                    displayName = displayName.ifBlank { meshId },
+                    publicKeyBase64 = publicKeyBase64,
+                    publicKeyFingerprint = fp,
+                    isVerified = verified,
+                    isBlocked = blocked,
+                    lastReachableMode = "CLOUD_SYNC",
+                ),
+            )
+        }
     }
 
     suspend fun retryMessage(messageId: String, sendDirectly: (MeshPacket) -> Boolean): Boolean {
@@ -330,7 +376,7 @@ class MeshRepository(
                         db.pendingPacketDao().deletePacket(ackedId)
                     }
 
-                    MeshPacketType.TEXT -> {
+                    MeshPacketType.TEXT, MeshPacketType.LOCATION -> {
                         val key = MeshIdentityCrypto.derivePairwiseKey(
                             localMeshId = profile.meshId,
                             remoteMeshId = packet.senderId,
@@ -399,6 +445,7 @@ class MeshRepository(
                                     status = "PENDING_SERVER_VERIFY",
                                 ),
                             )
+                            return IncomingWireEvent.GatewayBridgeCandidate(packet)
                         }
                     }
 

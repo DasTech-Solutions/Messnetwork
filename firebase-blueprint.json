@@ -1,0 +1,274 @@
+{
+  "entities": {
+    "UserNodeProfile": {
+      "title": "UserNodeProfile",
+      "description": "Cloud registration of a Mesh Connect Hybrid Node with its active role (GATEWAY, RELAY, OFFLINE), public key, and server-authoritative token balance.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this node registration."
+        },
+        "meshId": {
+          "type": "string",
+          "description": "Local Mesh Node identifier (e.g. MESH-8F21A9)."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name on the community mesh."
+        },
+        "publicKeyBase64": {
+          "type": "string",
+          "description": "EC P-256 public key (Base64 X.509) for ECDH end-to-end encryption."
+        },
+        "nodeRole": {
+          "type": "string",
+          "enum": ["GATEWAY", "RELAY", "OFFLINE"],
+          "description": "Active Hybrid Mesh role of the device."
+        },
+        "relayEnabled": {
+          "type": "boolean",
+          "description": "Whether multi-hop packet relaying is enabled."
+        },
+        "gatewayEnabled": {
+          "type": "boolean",
+          "description": "Whether Internet Gateway bridging is consented and active."
+        },
+        "gatewayDailyLimitMb": {
+          "type": "integer",
+          "description": "Daily data allowance cap in megabytes for gateway bridging."
+        },
+        "verifiedTokenBalance": {
+          "type": "number",
+          "description": "Server-authoritative verified MESH token balance (immutable from client)."
+        },
+        "deviceLabel": {
+          "type": "string",
+          "description": "Optional device model descriptor."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when registered."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) of last update."
+        }
+      },
+      "required": [
+        "userId",
+        "meshId",
+        "displayName",
+        "publicKeyBase64",
+        "nodeRole",
+        "relayEnabled",
+        "gatewayEnabled",
+        "gatewayDailyLimitMb",
+        "verifiedTokenBalance",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudContact": {
+      "title": "CloudContact",
+      "description": "Cloud-synced verified Mesh peer directory entry storing peer Mesh ID and ECDH public key.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this contact list."
+        },
+        "meshId": {
+          "type": "string",
+          "description": "Peer Mesh Node ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Peer display name."
+        },
+        "publicKeyBase64": {
+          "type": "string",
+          "description": "Peer EC P-256 public key for ECDH key agreement."
+        },
+        "verified": {
+          "type": "boolean",
+          "description": "Whether peer identity fingerprint is verified."
+        },
+        "blocked": {
+          "type": "boolean",
+          "description": "Whether peer is blocked."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when updated."
+        }
+      },
+      "required": [
+        "userId",
+        "meshId",
+        "displayName",
+        "publicKeyBase64",
+        "verified",
+        "blocked",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudRelayPacket": {
+      "title": "CloudRelayPacket",
+      "description": "Zero-knowledge AES-256-GCM encrypted packet bridged between the offline mesh and the cloud server by a Gateway node.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the Gateway/User bridging this packet."
+        },
+        "senderMeshId": {
+          "type": "string",
+          "description": "Originating Mesh Node ID."
+        },
+        "receiverMeshId": {
+          "type": "string",
+          "description": "Destination Mesh Node ID."
+        },
+        "packetType": {
+          "type": "string",
+          "enum": ["TEXT", "LOCATION", "GATEWAY_SYNC"],
+          "description": "Encrypted wire packet type."
+        },
+        "encryptedPayload": {
+          "type": "string",
+          "description": "Opaque AES-256-GCM ciphertext unreadable to relay and gateway nodes."
+        },
+        "hopCount": {
+          "type": "integer",
+          "description": "Number of mesh hops traversed."
+        },
+        "ttl": {
+          "type": "integer",
+          "description": "Remaining packet time-to-live hops."
+        },
+        "gatewayMeshId": {
+          "type": "string",
+          "description": "Mesh ID of the Gateway node uploading the envelope."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["QUEUED_CLOUD", "DELIVERED_MESH"],
+          "description": "Cloud bridge delivery status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when bridged."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) of last status update."
+        }
+      },
+      "required": [
+        "userId",
+        "senderMeshId",
+        "receiverMeshId",
+        "packetType",
+        "encryptedPayload",
+        "hopCount",
+        "ttl",
+        "gatewayMeshId",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudRelayClaim": {
+      "title": "CloudRelayClaim",
+      "description": "Immutable client-submitted relay or gateway forwarding claim awaiting server-side verification.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID submitting the work proof."
+        },
+        "meshId": {
+          "type": "string",
+          "description": "Local Mesh Node ID that performed the relay/gateway bridge."
+        },
+        "claimType": {
+          "type": "string",
+          "enum": ["RELAY_REWARD", "GATEWAY_REWARD", "CALL_CHARGE"],
+          "description": "Incentive ledger entry category."
+        },
+        "packetId": {
+          "type": "string",
+          "description": "Unique Mesh packet ID associated with this proof."
+        },
+        "hopCount": {
+          "type": "integer",
+          "description": "Hop index recorded when relayed."
+        },
+        "bytesRelayed": {
+          "type": "integer",
+          "description": "Payload byte count forwarded."
+        },
+        "requestedAmount": {
+          "type": "number",
+          "description": "Requested MESH reward amount pending server verification."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING_SERVER_VERIFY"],
+          "description": "Always PENDING_SERVER_VERIFY on client submission."
+        },
+        "description": {
+          "type": "string",
+          "description": "Human-readable audit summary."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) of submission."
+        }
+      },
+      "required": [
+        "userId",
+        "meshId",
+        "claimType",
+        "packetId",
+        "hopCount",
+        "bytesRelayed",
+        "requestedAmount",
+        "status",
+        "description",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserNodeProfile" },
+      "description": "User-scoped Hybrid Mesh node profile and server-authoritative token balance."
+    },
+    "/users/{userId}/cloud_contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/CloudContact" },
+      "description": "Cloud-synced verified Mesh peer directory for cross-device durability."
+    },
+    "/users/{userId}/cloud_packets/{packetId}": {
+      "schema": { "$ref": "#/entities/CloudRelayPacket" },
+      "description": "Zero-knowledge encrypted packets bridged via Internet Gateway uplink."
+    },
+    "/users/{userId}/relay_claims/{claimId}": {
+      "schema": { "$ref": "#/entities/CloudRelayClaim" },
+      "description": "Client-submitted relay and gateway reward claims awaiting server verification."
+    }
+  }
+}
