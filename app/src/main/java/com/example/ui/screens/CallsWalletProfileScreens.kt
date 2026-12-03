@@ -235,7 +235,11 @@ fun CallsScreen(
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = contact.meshId,
+                                    text = formatPeerSubtitle(
+                                        username = contact.username,
+                                        villageArea = contact.villageArea,
+                                        fallbackMeshId = contact.meshId,
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ElectricCyan,
                                 )
@@ -813,13 +817,14 @@ private fun EconomyRow(label: String, rate: String) {
 @Composable
 fun ProfileAndSettingsScreen(
     uiState: MeshUiState,
-    onUpdateDisplayName: (String) -> Unit,
+    onUpdateIdentityProfile: (displayName: String, username: String, villageArea: String) -> Unit,
     onPhotoSelected: (Uri) -> Unit,
     onToggleRelay: (Boolean) -> Unit,
     onSetMaxTtl: (Int) -> Unit,
     onToggleDarkTheme: (Boolean) -> Unit,
     onOpenGateway: () -> Unit,
     onOpenContacts: () -> Unit,
+    onOpenPermissionsSetup: () -> Unit,
     onLinkGoogleAccount: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
@@ -871,13 +876,22 @@ fun ProfileAndSettingsScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = profile?.displayName ?: "Local Node",
+                                    text = profile?.displayName ?: "Local User",
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
+                                    text = formatPeerSubtitle(
+                                        username = profile?.username.orEmpty(),
+                                        villageArea = profile?.villageArea.orEmpty(),
+                                        fallbackMeshId = profile?.deviceLabel ?: "Android Node",
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = ElectricCyan,
+                                )
+                                Text(
                                     text = profile?.deviceLabel ?: "Android Node",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -885,7 +899,7 @@ fun ProfileAndSettingsScreen(
                                 onClick = { showEditName = true },
                                 modifier = Modifier.testTag("profile_edit_name_button"),
                             ) {
-                                Icon(Icons.Default.Edit, contentDescription = "Edit display name", tint = ElectricCyan)
+                                Icon(Icons.Default.Edit, contentDescription = "Edit profile identity", tint = ElectricCyan)
                             }
                             IconButton(
                                 onClick = {
@@ -900,9 +914,20 @@ fun ProfileAndSettingsScreen(
                         }
 
                         Spacer(modifier = Modifier.height(16.dp))
+                        val shareToken = MeshIdentityCrypto.buildShareIdentityToken(
+                            meshId = profile?.meshId ?: "MESH-LOCAL",
+                            publicKeyBase64 = profile?.publicKeyBase64.orEmpty(),
+                            displayName = profile?.displayName ?: "Local User",
+                            username = profile?.username.orEmpty(),
+                            villageArea = profile?.villageArea.orEmpty(),
+                        )
                         MeshQrCodeCard(
                             meshId = profile?.meshId ?: "MESH-LOCAL",
                             fingerprint = profile?.publicKeyFingerprint ?: "KEY-PENDING",
+                            qrPayload = shareToken,
+                            displayName = profile?.displayName ?: "Local User",
+                            username = profile?.username.orEmpty(),
+                            villageArea = profile?.villageArea.orEmpty(),
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         StatusSignalPill(
@@ -916,14 +941,9 @@ fun ProfileAndSettingsScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                         OutlinedButton(
                             onClick = {
-                                val token = MeshIdentityCrypto.buildShareIdentityToken(
-                                    meshId = profile?.meshId ?: "MESH-LOCAL",
-                                    publicKeyBase64 = profile?.publicKeyBase64.orEmpty(),
-                                    displayName = profile?.displayName ?: "Local Node",
-                                )
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, token)
+                                    putExtra(Intent.EXTRA_TEXT, shareToken)
                                 }
                                 context.startActivity(Intent.createChooser(sendIntent, "Share Mesh Identity Token"))
                             },
@@ -934,7 +954,7 @@ fun ProfileAndSettingsScreen(
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Share Mesh ID & Public Key Token")
+                            Text("Share Profile & Invite Token")
                         }
                     }
                 }
@@ -1029,6 +1049,18 @@ fun ProfileAndSettingsScreen(
                             Text("Gateway")
                         }
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onOpenPermissionsSetup,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_open_permissions_button"),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Permissions & Radio Setup")
+                    }
                 }
             }
 
@@ -1111,22 +1143,46 @@ fun ProfileAndSettingsScreen(
 
     if (showEditName) {
         var newName by rememberSaveable(profile?.displayName) { mutableStateOf(profile?.displayName ?: "") }
+        var newHandle by rememberSaveable(profile?.username) { mutableStateOf(profile?.username ?: "") }
+        var newArea by rememberSaveable(profile?.villageArea) { mutableStateOf(profile?.villageArea ?: "") }
         AlertDialog(
             onDismissRequest = { showEditName = false },
-            title = { Text("Update Node Display Name") },
+            title = { Text("Edit Your Mesh Profile") },
             text = {
-                OutlinedTextField(
-                    value = newName,
-                    onValueChange = { newName = it },
-                    label = { Text("Display Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        label = { Text("Your Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = newHandle,
+                        onValueChange = { next ->
+                            newHandle = next.removePrefix("@").lowercase()
+                                .replace(Regex("[^a-z0-9._\\-]"), "")
+                                .take(24)
+                        },
+                        label = { Text("@username") },
+                        prefix = { Text("@") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = newArea,
+                        onValueChange = { newArea = it.take(80) },
+                        label = { Text("Village / Area") },
+                        placeholder = { Text("e.g., Mirpur, Dhaka") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        onUpdateDisplayName(newName)
+                        onUpdateIdentityProfile(newName, newHandle, newArea)
                         showEditName = false
                     },
                 ) { Text("Save") }

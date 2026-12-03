@@ -345,3 +345,66 @@ test("Relay claims: client submits PENDING_SERVER_VERIFY only and cannot self-ve
       })
   );
 });
+
+test("Public people directory: signed-in users can search and manage only their own @username", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Unauthenticated cannot read or write directory
+  await assertFails(unauthDb.collection("directory").doc("rahim_dhaka").get());
+  await assertFails(unauthDb.collection("directory").get());
+
+  // Alice creates her human-friendly directory handle
+  await assertSucceeds(
+    aliceDb.collection("directory").doc("rahim_dhaka").set({
+      userId: ALICE_UID,
+      username: "rahim_dhaka",
+      displayName: "Rahim Mia",
+      displayNameLower: "rahim mia",
+      villageArea: "Mirpur, Dhaka",
+      meshId: "MESH-8F21A9",
+      publicKeyBase64: "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaliceKey",
+      updatedAt: now,
+    })
+  );
+
+  // Bob (signed in) can look up and search Alice's directory entry
+  await assertSucceeds(bobDb.collection("directory").doc("rahim_dhaka").get());
+  await assertSucceeds(bobDb.collection("directory").get());
+
+  // Bob CANNOT hijack or delete Alice's @username
+  await assertFails(
+    bobDb.collection("directory").doc("rahim_dhaka").update({
+      displayName: "Hijacked",
+      displayNameLower: "hijacked",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(bobDb.collection("directory").doc("rahim_dhaka").delete());
+
+  // Alice can update and delete her own entry
+  await assertSucceeds(
+    aliceDb.collection("directory").doc("rahim_dhaka").update({
+      villageArea: "Uttara, Dhaka",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(aliceDb.collection("directory").doc("rahim_dhaka").delete());
+
+  // Invalid uppercase / mismatched handle rejected
+  await assertFails(
+    aliceDb.collection("directory").doc("BadHandle!").set({
+      userId: ALICE_UID,
+      username: "BadHandle!",
+      displayName: "Bad",
+      displayNameLower: "bad",
+      villageArea: "",
+      meshId: "MESH-8F21A9",
+      publicKeyBase64: "",
+      updatedAt: now,
+    })
+  );
+});
+

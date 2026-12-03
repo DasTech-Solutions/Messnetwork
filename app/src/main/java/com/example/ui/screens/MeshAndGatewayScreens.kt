@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.mesh.DiscoveredPeer
 import com.example.mesh.InternetLinkState
 import com.example.ui.MeshUiState
 import com.example.ui.components.MeshEmptyState
@@ -74,6 +75,7 @@ fun MeshNetworkScreen(
     onDeletePendingPacket: (String) -> Unit,
     onRunProtocolSelfTest: () -> Unit,
     onOpenGateway: () -> Unit,
+    onChatNearbyPeer: (DiscoveredPeer) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -223,10 +225,10 @@ fun MeshNetworkScreen(
                 }
             }
 
-            // Discovered Physical Peers
+            // Discovered Physical Peers (Human-Friendly Nearby People)
             item {
                 Text(
-                    text = "Nearby Physical Peers (${uiState.discoveredPeers.size})",
+                    text = "Nearby People (Auto-Discovered • ${uiState.discoveredPeers.size})",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
@@ -236,8 +238,8 @@ fun MeshNetworkScreen(
                 item {
                     MeshEmptyState(
                         icon = Icons.Default.Sensors,
-                        title = "No Nearby Devices Detected Yet",
-                        subtitle = "Install Mesh Connect on 2–3 physical Android phones (no SIM needed), turn on Wi-Fi + Bluetooth, and tap Start Mesh on each device. Emulators cannot detect physical RF peers.",
+                        title = "No Nearby People Detected Yet",
+                        subtitle = "Install Mesh Connect on 2–3 physical Android phones (no SIM needed), turn on Wi-Fi + Bluetooth, and tap Start Mesh on each device. Nearby friends appear automatically with their Name & @username.",
                         actionLabel = if (radio.isMeshRadioActive) "Rescan Now" else "Start Mesh Radio",
                         actionTag = "mesh_empty_scan_cta",
                         onAction = onToggleMeshRadio,
@@ -245,6 +247,18 @@ fun MeshNetworkScreen(
                 }
             } else {
                 items(uiState.discoveredPeers, key = { it.endpointId }) { peer ->
+                    val knownContact = uiState.contacts.firstOrNull {
+                        it.meshId.equals(peer.meshIdHint, ignoreCase = true)
+                    }
+                    val title = knownContact?.displayName ?: peer.deviceName
+                    val sub = buildString {
+                        if (knownContact != null && knownContact.username.isNotBlank()) {
+                            append("@${knownContact.username}")
+                            if (knownContact.villageArea.isNotBlank()) append(" • ${knownContact.villageArea}")
+                            append(" • ")
+                        }
+                        append("${peer.transport} • ${peer.signalStatus}")
+                    }
                     MeshPanelCard(
                         modifier = Modifier.fillMaxWidth(),
                         accentColor = if (peer.isConnected) EmeraldLink.copy(alpha = 0.5f) else SkyPulse.copy(alpha = 0.3f),
@@ -256,24 +270,25 @@ fun MeshNetworkScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = peer.deviceName,
+                                    text = title,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = "${peer.meshIdHint} • ${peer.transport} • ${peer.signalStatus}",
+                                    text = sub,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             Button(
-                                onClick = { onConnectPeer(peer.endpointId) },
-                                enabled = !peer.isConnected,
+                                onClick = {
+                                    if (peer.isConnected) onChatNearbyPeer(peer) else onConnectPeer(peer.endpointId)
+                                },
                                 shape = RoundedCornerShape(12.dp),
                             ) {
                                 Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (peer.isConnected) "Linked" else "Connect")
+                                Text(if (peer.isConnected) "Chat" else "Connect")
                             }
                         }
                     }
@@ -378,27 +393,7 @@ fun MeshNetworkScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "1. Phone A (Offline Edge): Turn off mobile data, add Phone C's Mesh ID, tap Start Mesh.\n2. Phone B (Middle Relay): Keep Relay Mode ON and stay in Wi-Fi/BLE range of A & C.\n3. Phone C (Online Gateway): Keep Internet + Gateway ON to receive relayed messages or bridge packets to Cloud Server.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            // 3-Phone Field Test Guide
-            item {
-                MeshPanelCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    accentColor = SkyPulse.copy(alpha = 0.35f),
-                ) {
-                    Text(
-                        text = "3-Phone Multi-Hop Prototype Guide (A → B → C)",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = SkyPulse,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "1. Phone A (Offline Edge): Turn off mobile data, add Phone C's Mesh ID, tap Start Mesh.\n2. Phone B (Middle Relay): Keep Relay Mode ON and stay in Wi-Fi/BLE range of A & C.\n3. Phone C (Online Gateway): Keep Internet + Gateway ON to receive relayed messages or bridge packets to Cloud Server.",
+                        text = "1. Phone A (Offline Edge): Turn off mobile data, scan Phone C's QR code offline, and tap Start Mesh.\n2. Phone B (Middle Relay): Keep Relay Mode ON and stay in Wi-Fi/BLE range of A & C.\n3. Phone C (Online Gateway): Keep Internet + Gateway ON to receive relayed messages or bridge packets to Cloud Server.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -581,22 +576,18 @@ fun GatewayDashboardScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Enable Gateway User Mode",
+                                text = "Mandatory Gateway Mode (Always ON)",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "Forwards ONLY AES-256-GCM encrypted Mesh Connect app packets to Cloud Server. Never opens general tethering.",
+                                text = "Forwards ONLY AES-256-GCM encrypted Mesh Connect app packets to Cloud Server. Always active when online.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
-                        Switch(
-                            checked = profile?.isGatewayEnabled == true,
-                            onCheckedChange = onToggleGateway,
-                            modifier = Modifier.testTag("gateway_consent_switch"),
-                        )
+                        StatusSignalPill(label = "MANDATORY ON", color = EmeraldLink)
                     }
 
                     Spacer(modifier = Modifier.height(18.dp))

@@ -135,11 +135,14 @@ fun SplashScreen(modifier: Modifier = Modifier) {
 @Composable
 fun OnboardingIdentityScreen(
     profile: UserProfileEntity?,
-    onCompleteSetup: (displayName: String) -> Unit,
+    onCompleteSetup: (displayName: String, username: String, villageArea: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var step by rememberSaveable { mutableIntStateOf(0) }
     var displayName by rememberSaveable { mutableStateOf("") }
+    var username by rememberSaveable { mutableStateOf("") }
+    var villageArea by rememberSaveable { mutableStateOf("") }
+    var hasEditedUsername by rememberSaveable { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -295,78 +298,120 @@ fun OnboardingIdentityScreen(
 
                 else -> {
                     Text(
-                        text = "Your Local Mesh Identity",
+                        text = "Create Your Mesh Profile",
                         style = MaterialTheme.typography.headlineMedium,
                         color = Color.White,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Generated offline using Android Keystore cryptography. No phone number, SIM card, or cloud account required to start.",
+                        text = "Friends will recognize you by your Name, @username, and Village/Area — your technical Mesh ID works automatically under the hood.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color(0xFF94A3B8),
                         textAlign = TextAlign.Center,
                     )
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    val textFieldColors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ElectricCyan,
+                        unfocusedBorderColor = Color(0xFF263E63),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedLabelColor = ElectricCyan,
+                        unfocusedLabelColor = Color(0xFF94A3B8),
+                    )
+
+                    OutlinedTextField(
+                        value = displayName,
+                        onValueChange = { next ->
+                            displayName = next
+                            if (!hasEditedUsername) {
+                                username = com.example.security.MeshIdentityCrypto.normalizeUsername(
+                                    raw = "",
+                                    fallbackName = next,
+                                    meshId = profile?.meshId ?: "MESH-0001",
+                                )
+                            }
+                        },
+                        label = { Text("Your Name") },
+                        placeholder = { Text("e.g., Rahim Mia / Arjun Das") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("onboarding_display_name_input"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = textFieldColors,
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { next ->
+                            hasEditedUsername = true
+                            username = next.removePrefix("@").lowercase()
+                                .replace(Regex("[^a-z0-9._\\-]"), "")
+                                .take(24)
+                        },
+                        label = { Text("@username (Easy Search Handle)") },
+                        placeholder = { Text("e.g., rahim_dhaka") },
+                        prefix = { Text("@", color = ElectricCyan) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("onboarding_username_input"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = textFieldColors,
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    OutlinedTextField(
+                        value = villageArea,
+                        onValueChange = { villageArea = it.take(80) },
+                        label = { Text("Village / Area (Optional)") },
+                        placeholder = { Text("e.g., Mirpur, Dhaka / North Village") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("onboarding_village_area_input"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = textFieldColors,
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     MeshPanelCard(
                         modifier = Modifier.fillMaxWidth(),
-                        accentColor = ElectricCyan.copy(alpha = 0.45f),
+                        accentColor = ElectricCyan.copy(alpha = 0.28f),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = "UNIQUE MESH ID",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ElectricCyan,
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "AUTO-ROUTING HARDWARE KEY",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ElectricCyan,
+                                )
+                                Text(
+                                    text = "Node ${profile?.meshId ?: "MESH-INIT"} • Works automatically in background",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                    color = Color(0xFF94A3B8),
+                                )
+                            }
                             StatusSignalPill(
-                                label = if (profile?.hardwareBackedKey == true) "KEYSTORE EC-256" else "LOCAL EC-256",
+                                label = if (profile?.hardwareBackedKey == true) "EC-256 KEY" else "LOCAL KEY",
                                 color = EmeraldLink,
                             )
                         }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = profile?.meshId ?: "MESH-GENERATING",
-                            style = MaterialTheme.typography.displaySmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = Color.White,
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "FP: ${profile?.publicKeyFingerprint ?: "..."}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF94A3B8),
-                        )
                     }
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    OutlinedTextField(
-                        value = displayName,
-                        onValueChange = { displayName = it },
-                        label = { Text("Node Display Name") },
-                        placeholder = { Text("e.g., Arjun Das / Field Node A") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("onboarding_display_name_input"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = ElectricCyan,
-                            unfocusedBorderColor = Color(0xFF263E63),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedLabelColor = ElectricCyan,
-                            unfocusedLabelColor = Color(0xFF94A3B8),
-                        ),
-                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -389,7 +434,13 @@ fun OnboardingIdentityScreen(
                         if (step < 2) {
                             step++
                         } else {
-                            onCompleteSetup(displayName.ifBlank { "Node ${profile?.meshId?.takeLast(4) ?: "01"}" })
+                            val finalName = displayName.trim().ifBlank { "User ${profile?.meshId?.takeLast(4) ?: "01"}" }
+                            val finalHandle = com.example.security.MeshIdentityCrypto.normalizeUsername(
+                                raw = username,
+                                fallbackName = finalName,
+                                meshId = profile?.meshId ?: "MESH-0001",
+                            )
+                            onCompleteSetup(finalName, finalHandle, villageArea.trim())
                         }
                     },
                     modifier = Modifier

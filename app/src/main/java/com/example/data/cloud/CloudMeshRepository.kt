@@ -350,6 +350,129 @@ class CloudMeshRepository(
         }
     }
 
+    suspend fun publishDirectoryEntry(
+        userId: String,
+        username: String,
+        displayName: String,
+        villageArea: String,
+        meshId: String,
+        publicKeyBase64: String,
+        previousUsername: String? = null,
+    ): Result<Unit> {
+        val cleanHandle = sanitizeUsername(username)
+        val path = "directory/$cleanHandle"
+        return try {
+            val uid = requireUserId(userId)
+            val safeName = displayName.trim().ifBlank { "Local User" }.take(60)
+            val safeArea = villageArea.trim().take(80)
+            val safeMeshId = meshId.trim().take(32)
+            val safeKey = publicKeyBase64.take(512)
+
+            val docRef = db.collection("directory").document(cleanHandle)
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                val ownerUid = existing.getString("userId")
+                if (ownerUid != null && ownerUid != uid) {
+                    return Result.failure(IllegalStateException("@$cleanHandle is already taken by another user."))
+                }
+                docRef.update(
+                    mapOf(
+                        "displayName" to safeName,
+                        "displayNameLower" to safeName.lowercase(),
+                        "villageArea" to safeArea,
+                        "meshId" to safeMeshId,
+                        "publicKeyBase64" to safeKey,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "username" to cleanHandle,
+                        "displayName" to safeName,
+                        "displayNameLower" to safeName.lowercase(),
+                        "villageArea" to safeArea,
+                        "meshId" to safeMeshId,
+                        "publicKeyBase64" to safeKey,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                ).await()
+            }
+
+            val oldHandle = previousUsername?.let { sanitizeUsername(it) }
+            if (!oldHandle.isNullOrBlank() && oldHandle != cleanHandle) {
+                runCatching {
+                    val oldRef = db.collection("directory").document(oldHandle)
+                    val oldSnap = oldRef.get().await()
+                    if (oldSnap.exists() && oldSnap.getString("userId") == uid) {
+                        oldRef.delete().await()
+                    }
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun searchDirectory(userId: String, rawQuery: String): Result<List<CloudDirectoryEntry>> {
+        val path = "directory"
+        return try {
+            requireUserId(userId)
+            val trimmed = rawQuery.trim().removePrefix("@").lowercase()
+            if (trimmed.isBlank()) return Result.success(emptyList())
+
+            val found = LinkedHashMap<String, CloudDirectoryEntry>()
+            val col = db.collection("directory")
+
+            // 1. Exact @username hit if valid handle
+            val cleanedHandle = trimmed.replace(Regex("[^a-z0-9._\\-]"), "")
+            if (cleanedHandle.length >= 3) {
+                val exact = col.document(cleanedHandle).get().await()
+                if (exact.exists()) {
+                    exact.toObject(
+                        CloudDirectoryEntry::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    )?.let { found[it.username] = it }
+                }
+                // 2. Prefix search on username
+                val prefixHandleSnap = col
+                    .whereGreaterThanOrEqualTo("username", cleanedHandle)
+                    .whereLessThanOrEqualTo("username", "$cleanedHandle\uf8ff")
+                    .limit(15)
+                    .get()
+                    .await()
+                prefixHandleSnap.toObjects(
+                    CloudDirectoryEntry::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                ).forEach { found[it.username] = it }
+            }
+
+            // 3. Prefix search on lowercase displayName
+            val prefixNameSnap = col
+                .whereGreaterThanOrEqualTo("displayNameLower", trimmed)
+                .whereLessThanOrEqualTo("displayNameLower", "$trimmed\uf8ff")
+                .limit(15)
+                .get()
+                .await()
+            prefixNameSnap.toObjects(
+                CloudDirectoryEntry::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            ).forEach { found[it.username] = it }
+
+            Result.success(found.values.toList())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
     private fun logIfStillSignedIn(error: Throwable, op: OperationType, path: String, uid: String) {
         val firestoreError = generateSequence(error) { it.cause }
             .filterIsInstance<FirebaseFirestoreException>()
@@ -365,6 +488,13 @@ class CloudMeshRepository(
         fun sanitizeDocId(raw: String): String {
             val cleaned = raw.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
             return cleaned.take(128).ifBlank { "doc_default" }
+        }
+
+        fun sanitizeUsername(raw: String): String {
+            val cleaned = raw.trim().removePrefix("@").lowercase()
+                .replace(Regex("[^a-z0-9._\\-]"), "")
+                .take(24)
+            return if (cleaned.length >= 3) cleaned else "user_${cleaned.padEnd(3, '0')}"
         }
     }
 }

@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.cloud.CloudContactRecord
+import com.example.data.cloud.CloudDirectoryEntry
 import com.example.data.cloud.CloudMeshRepository
 import com.example.data.cloud.CloudRelayClaimRecord
 import com.example.data.cloud.CloudRelayPacketRecord
@@ -75,6 +76,9 @@ data class MeshUiState(
     val activeRoutes: List<RouteEntry> = emptyList(),
     val lastDiagnostic: LoopbackDiagnosticResult? = null,
     val cloudSync: CloudSyncSnapshot = CloudSyncSnapshot(),
+    val directoryResults: List<CloudDirectoryEntry> = emptyList(),
+    val isSearchingDirectory: Boolean = false,
+    val directoryQuery: String = "",
     val bannerMessage: String? = null,
 ) {
     val connectedPeerCount: Int
@@ -127,6 +131,9 @@ private data class LocalExtrasState(
     val lastDiagnostic: LoopbackDiagnosticResult? = null,
     val isCloudSyncing: Boolean = false,
     val cloudError: String? = null,
+    val directoryResults: List<CloudDirectoryEntry> = emptyList(),
+    val isSearchingDirectory: Boolean = false,
+    val directoryQuery: String = "",
     val bannerMessage: String? = null,
 )
 
@@ -264,6 +271,9 @@ class MeshViewModel(
                 isSyncing = aux.extra.isCloudSyncing,
                 cloudError = aux.extra.cloudError,
             ),
+            directoryResults = aux.extra.directoryResults,
+            isSearchingDirectory = aux.extra.isSearchingDirectory,
+            directoryQuery = aux.extra.directoryQuery,
             bannerMessage = aux.extra.bannerMessage,
         )
     }.stateIn(
@@ -421,32 +431,66 @@ class MeshViewModel(
     fun observeMessagesForPeer(peerMeshId: String): Flow<List<MessageEntity>> =
         repository.observeMessagesForPeer(peerMeshId)
 
-    fun completeOnboarding(displayName: String) {
+    fun completeOnboarding(
+        displayName: String,
+        username: String = "",
+        villageArea: String = "",
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.completeOnboardingAndRegister(displayName)
+            repository.completeOnboardingAndRegister(displayName, username, villageArea)
             val updated = repository.ensureLocalIdentity()
             pushNodeProfileToCloud(updated)
             showBanner(
                 if (signedInUid != null) {
-                    "Hybrid Mesh Identity ready — local offline & cloud bridge linked."
+                    "Identity ready (@${updated.username}) — local mesh & cloud directory linked."
                 } else {
-                    "Device Mesh ID ready — offline mesh & local wallet active with zero login."
+                    "Identity ready (@${updated.username}) — offline mesh & local wallet active."
                 },
             )
         }
     }
 
-    fun updateDisplayName(name: String) {
-        val clean = name.trim()
-        if (clean.isEmpty()) return
+    fun updateIdentityProfile(
+        displayName: String,
+        username: String,
+        villageArea: String,
+    ) {
+        val cleanName = displayName.trim()
+        if (cleanName.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
-            repository.updateProfile { it.copy(displayName = clean) }
-            pushNodeProfileToCloud(repository.ensureLocalIdentity())
-            showBanner(
-                if (signedInUid != null) "Display name updated locally & synced to cloud."
-                else "Display name updated on this device.",
+            val previous = repository.ensureLocalIdentity()
+            val normalizedHandle = MeshIdentityCrypto.normalizeUsername(
+                raw = username,
+                fallbackName = cleanName,
+                meshId = previous.meshId,
             )
+            val cleanArea = villageArea.trim().take(80)
+            repository.updateProfile {
+                it.copy(
+                    displayName = cleanName,
+                    username = normalizedHandle,
+                    villageArea = cleanArea,
+                )
+            }
+            val updated = repository.ensureLocalIdentity()
+            val uid = signedInUid
+            val cloud = cloudRepository
+            pushNodeProfileToCloud(updated, previousUsername = previous.username)
+            if (uid != null && cloud != null && uiState.value.hasInternet) {
+                showBanner("Profile updated (@${updated.username}) & published to Cloud Directory.")
+            } else {
+                showBanner("Profile updated (@${updated.username}) on this device.")
+            }
         }
+    }
+
+    fun updateDisplayName(name: String) {
+        val profile = uiState.value.profile
+        updateIdentityProfile(
+            displayName = name,
+            username = profile?.username.orEmpty(),
+            villageArea = profile?.villageArea.orEmpty(),
+        )
     }
 
     fun updatePhotoUri(uri: String?) {
@@ -468,17 +512,10 @@ class MeshViewModel(
 
     fun toggleGateway(enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            if (enabled && !uiState.value.hasInternet) {
-                showBanner("Gateway User Mode requires an active Wi-Fi or cellular Internet uplink.")
-                return@launch
-            }
-            repository.updateProfile { it.copy(isGatewayEnabled = enabled) }
+            repository.updateProfile { it.copy(isGatewayEnabled = true) }
             val updated = repository.ensureLocalIdentity()
             pushNodeProfileToCloud(updated)
-            showBanner(
-                if (enabled) "Gateway User Mode active — ready to bridge encrypted packets to Cloud Server."
-                else "Gateway Mode disabled.",
-            )
+            showBanner("Mandatory Gateway Mode is always active to bridge mesh traffic.")
         }
     }
 
@@ -621,12 +658,24 @@ class MeshViewModel(
         showBanner("Disconnected active peer links.")
     }
 
-    fun addContact(meshIdRaw: String, displayName: String, onResult: (Result<ContactEntity>) -> Unit = {}) {
+    fun addContact(
+        meshIdRaw: String,
+        displayName: String,
+        username: String = "",
+        villageArea: String = "",
+        onResult: (Result<ContactEntity>) -> Unit = {},
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
-            val res = repository.addOrUpdateContact(meshIdRaw, displayName)
+            val res = repository.addOrUpdateContact(
+                meshIdRaw = meshIdRaw,
+                displayName = displayName,
+                username = username,
+                villageArea = villageArea,
+            )
             res.onSuccess { contact ->
                 val uid = signedInUid
                 val cloud = cloudRepository
+                val handleSuffix = if (contact.username.isNotBlank()) " (@${contact.username})" else ""
                 if (uiState.value.hasInternet && uid != null && cloud != null) {
                     cloud.syncContactToCloud(
                         userId = uid,
@@ -636,14 +685,120 @@ class MeshViewModel(
                         verified = contact.isVerified,
                         blocked = contact.isBlocked,
                     )
-                    showBanner("Added ${contact.displayName} (${contact.meshId}) to local & cloud directory.")
+                    showBanner("Added ${contact.displayName}$handleSuffix to local & cloud contacts.")
                 } else {
-                    showBanner("Added ${contact.displayName} (${contact.meshId}) to offline directory.")
+                    showBanner("Added ${contact.displayName}$handleSuffix to offline contacts.")
                 }
             }.onFailure {
-                showBanner(it.message ?: "Invalid Mesh ID")
+                showBanner(it.message ?: "Invalid QR code or Mesh ID")
             }
             launch(Dispatchers.Main) { onResult(res) }
+        }
+    }
+
+    fun addContactFromQrOrToken(
+        rawToken: String,
+        onAdded: (ContactEntity) -> Unit = {},
+    ) {
+        addContact(
+            meshIdRaw = rawToken,
+            displayName = "",
+            onResult = { res ->
+                res.onSuccess { onAdded(it) }
+            },
+        )
+    }
+
+    fun searchPeopleDirectory(query: String) {
+        val clean = query.trim()
+        if (clean.isEmpty()) {
+            clearDirectoryResults()
+            return
+        }
+        val uid = signedInUid
+        val cloud = cloudRepository
+        if (uid == null || cloud == null) {
+            showBanner("Link Google Account to search online people by @username or name.")
+            return
+        }
+        if (!uiState.value.hasInternet) {
+            showBanner("Offline now — scan friend's QR code or check Nearby People instead.")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            extras.update { it.copy(isSearchingDirectory = true, directoryQuery = clean) }
+            val result = cloud.searchDirectory(uid, clean)
+            result.onSuccess { list ->
+                val myMeshId = uiState.value.profile?.meshId
+                val filtered = list.filterNot { it.meshId == myMeshId }
+                extras.update {
+                    it.copy(
+                        isSearchingDirectory = false,
+                        directoryResults = filtered,
+                    )
+                }
+                if (filtered.isEmpty()) {
+                    showBanner("No online user found matching \"$clean\". Try scanning their QR offline.")
+                }
+            }.onFailure { err ->
+                extras.update { it.copy(isSearchingDirectory = false) }
+                showBanner(err.localizedMessage ?: "Directory search failed.")
+            }
+        }
+    }
+
+    fun clearDirectoryResults() {
+        extras.update { it.copy(directoryResults = emptyList(), directoryQuery = "", isSearchingDirectory = false) }
+    }
+
+    fun addContactFromDirectory(
+        entry: CloudDirectoryEntry,
+        onAdded: (ContactEntity) -> Unit = {},
+    ) {
+        val token = MeshIdentityCrypto.buildShareIdentityToken(
+            meshId = entry.meshId,
+            publicKeyBase64 = entry.publicKeyBase64,
+            displayName = entry.displayName,
+            username = entry.username,
+            villageArea = entry.villageArea,
+        )
+        addContact(
+            meshIdRaw = token,
+            displayName = entry.displayName,
+            username = entry.username,
+            villageArea = entry.villageArea,
+            onResult = { res ->
+                res.onSuccess { contact -> onAdded(contact) }
+            },
+        )
+    }
+
+    fun connectOrChatNearbyPeer(
+        peer: DiscoveredPeer,
+        onOpenChat: (String) -> Unit,
+    ) {
+        if (!peer.isConnected) {
+            connectToPeer(peer.endpointId)
+        }
+        val existingContact = uiState.value.contacts.firstOrNull {
+            it.meshId.equals(peer.meshIdHint, ignoreCase = true) ||
+                it.displayName.equals(peer.deviceName, ignoreCase = true)
+        }
+        if (existingContact != null) {
+            onOpenChat(existingContact.meshId)
+            return
+        }
+        val candidateMeshId = peer.meshIdHint.trim().uppercase()
+        if (candidateMeshId.startsWith("MESH-") && candidateMeshId.length >= 9) {
+            addContact(
+                meshIdRaw = candidateMeshId,
+                displayName = peer.deviceName,
+                onResult = { res ->
+                    res.onSuccess { onOpenChat(it.meshId) }
+                },
+            )
+        } else {
+            showBanner("Connecting to ${peer.deviceName}… Name & key will sync automatically upon link.")
         }
     }
 
@@ -982,16 +1137,20 @@ class MeshViewModel(
         extras.update { it.copy(bannerMessage = null) }
     }
 
-    private suspend fun pushNodeProfileToCloud(profile: UserProfileEntity): Result<Unit> {
+    private suspend fun pushNodeProfileToCloud(
+        profile: UserProfileEntity,
+        previousUsername: String? = null,
+    ): Result<Unit> {
         val uid = signedInUid
         val cloud = cloudRepository
         if (uid == null || cloud == null) return Result.success(Unit)
+        val hasNet = wirelessTransport.radioState.value.internetState != InternetLinkState.OFFLINE
         val role = HybridNodeRole.resolve(
-            hasInternet = wirelessTransport.radioState.value.internetState != InternetLinkState.OFFLINE,
+            hasInternet = hasNet,
             gatewayEnabled = profile.isGatewayEnabled,
             relayEnabled = profile.isRelayEnabled,
         )
-        return cloud.upsertUserNodeProfile(
+        val res = cloud.upsertUserNodeProfile(
             userId = uid,
             meshId = profile.meshId,
             displayName = profile.displayName,
@@ -1002,6 +1161,23 @@ class MeshViewModel(
             gatewayDailyLimitMb = profile.gatewayDailyLimitMb,
             deviceLabel = profile.deviceLabel,
         )
+        if (hasNet && profile.hasCompletedOnboarding) {
+            val handle = MeshIdentityCrypto.normalizeUsername(
+                raw = profile.username,
+                fallbackName = profile.displayName,
+                meshId = profile.meshId,
+            )
+            cloud.publishDirectoryEntry(
+                userId = uid,
+                username = handle,
+                displayName = profile.displayName,
+                villageArea = profile.villageArea,
+                meshId = profile.meshId,
+                publicKeyBase64 = profile.publicKeyBase64,
+                previousUsername = previousUsername,
+            )
+        }
+        return res
     }
 
     private fun refreshRouterTelemetry() {

@@ -41,9 +41,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,7 +58,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -78,7 +83,10 @@ import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.authStateFlow
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOutGoogle
+import com.example.ui.components.MeshPermissionCatalog
 import com.example.ui.components.MeshQrCodeCard
+import com.example.ui.components.QrScannerDialog
+import com.example.ui.components.StartupPermissionsDialog
 import com.example.ui.screens.CallsScreen
 import com.example.ui.screens.ChatListScreen
 import com.example.ui.screens.ContactsScreen
@@ -204,7 +212,7 @@ fun MeshConnectRootApp(viewModel: MeshViewModel) {
         if (uiState.profile?.hasCompletedOnboarding != true) {
             OnboardingIdentityScreen(
                 profile = uiState.profile,
-                onCompleteSetup = { name -> viewModel.completeOnboarding(name) },
+                onCompleteSetup = { name, username, area -> viewModel.completeOnboarding(name, username, area) },
             )
             return@MeshConnectTheme
         }
@@ -225,12 +233,66 @@ private fun MeshMainScaffold(viewModel: MeshViewModel) {
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showQrDialog by rememberSaveable { mutableStateOf(false) }
+    var showQrScannerDialog by rememberSaveable { mutableStateOf(false) }
+    var showPermissionsDialog by rememberSaveable { mutableStateOf(false) }
+    var hasPromptedStartupPermissions by rememberSaveable { mutableStateOf(false) }
+    var permissionRefreshTick by remember { mutableIntStateOf(0) }
     var pendingCallTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingLocationShare by remember { mutableStateOf<Triple<String, Boolean, String>?>(null) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshRadioCapabilities()
+                permissionRefreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val permissionGroups = remember(permissionRefreshTick) {
+        MeshPermissionCatalog.buildPermissionGroups(context)
+    }
+
+    LaunchedEffect(hasPromptedStartupPermissions) {
+        if (!hasPromptedStartupPermissions) {
+            hasPromptedStartupPermissions = true
+            viewModel.refreshRadioCapabilities()
+            val missing = MeshPermissionCatalog.getAllMissingPermissions(context)
+            val wifiOff = !viewModel.wirelessTransport.radioState.value.isWifiEnabled
+            if (missing.isNotEmpty() || wifiOff) {
+                showPermissionsDialog = true
+            } else if (!viewModel.wirelessTransport.radioState.value.isMeshRadioActive) {
+                viewModel.startMeshRadio()
+            }
+        }
+    }
+
+    val startupPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+        onResult = {
+            permissionRefreshTick++
+            viewModel.refreshRadioCapabilities()
+            val remaining = MeshPermissionCatalog.getAllMissingPermissions(context)
+            val nearbyGranted = MeshPermissionCatalog.buildPermissionGroups(context)
+                .firstOrNull { it.id == "nearby" }
+                ?.isGranted == true
+            if (nearbyGranted && !viewModel.wirelessTransport.radioState.value.isMeshRadioActive) {
+                viewModel.startMeshRadio()
+            }
+            if (remaining.isEmpty()) {
+                showPermissionsDialog = false
+                viewModel.showBanner("All Mesh permissions enabled — radio ready.")
+            }
+        },
+    )
 
     val wirelessPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
         onResult = {
+            permissionRefreshTick++
             viewModel.refreshRadioCapabilities()
             viewModel.startMeshRadio()
         },
@@ -292,23 +354,6 @@ private fun MeshMainScaffold(viewModel: MeshViewModel) {
             pendingCallTarget = peerMeshId to peerName
             audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
-    }
-
-    fun triggerOptionalGoogleSignIn() {
-        onGoogleSignInClicked(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = {
-                viewModel.showBanner("Google Account linked — Cloud Gateway & Server Wallet active.")
-            },
-            onAuthError = { msg ->
-                viewModel.showBanner(msg)
-            },
-            scope = scope,
-            onAuthCancelled = {
-                viewModel.showBanner("Continuing in offline Device-ID mode.")
-            },
-        )
     }
 
     fun triggerOptionalGoogleSignIn() {
@@ -469,6 +514,7 @@ private fun MeshMainScaffold(viewModel: MeshViewModel) {
                                 onOpenWallet = { navigateTopLevel(MeshRoutes.WALLET) },
                                 onOpenProfile = { navigateTopLevel(MeshRoutes.PROFILE) },
                                 onShowQr = { showQrDialog = true },
+                                onScanQr = { showQrScannerDialog = true },
                                 onCopyMeshId = { id -> viewModel.showBanner("Copied $id to clipboard") },
                             )
                         }
@@ -484,6 +530,11 @@ private fun MeshMainScaffold(viewModel: MeshViewModel) {
                                 onDeletePendingPacket = { viewModel.deletePendingPacket(it) },
                                 onRunProtocolSelfTest = { viewModel.runProtocolSelfTest() },
                                 onOpenGateway = { navController.navigate(MeshRoutes.GATEWAY) },
+                                onChatNearbyPeer = { peer ->
+                                    viewModel.connectOrChatNearbyPeer(peer) { peerId ->
+                                        navController.navigate(MeshRoutes.chatDetail(peerId))
+                                    }
+                                },
                             )
                         }
 
@@ -492,6 +543,7 @@ private fun MeshMainScaffold(viewModel: MeshViewModel) {
                                 uiState = uiState,
                                 onOpenChat = { peerId -> navController.navigate(MeshRoutes.chatDetail(peerId)) },
                                 onOpenContacts = { navController.navigate(MeshRoutes.CONTACTS) },
+                                onScanQr = { showQrScannerDialog = true },
                                 onAddContact = { meshId, name ->
                                     viewModel.addContact(meshId, name) { res ->
                                         res.onSuccess { contact ->
@@ -514,6 +566,8 @@ private fun MeshMainScaffold(viewModel: MeshViewModel) {
                             IndividualChatScreen(
                                 peerMeshId = peerId,
                                 peerDisplayName = peerName,
+                                peerUsername = peerContact?.username.orEmpty(),
+                                peerVillageArea = peerContact?.villageArea.orEmpty(),
                                 hasEcdhKey = peerContact?.publicKeyBase64?.isNotBlank() == true,
                                 messages = messages,
                                 isDirectPeerConnected = uiState.connectedPeerCount > 0,
@@ -539,6 +593,20 @@ private fun MeshMainScaffold(viewModel: MeshViewModel) {
                                 onToggleBlocked = { id, blocked -> viewModel.toggleContactBlocked(id, blocked) },
                                 onDeleteContact = { id -> viewModel.deleteContact(id) },
                                 onShowMyQr = { showQrDialog = true },
+                                onScanQr = { showQrScannerDialog = true },
+                                onConnectNearbyPeer = { peer ->
+                                    viewModel.connectOrChatNearbyPeer(peer) { peerId ->
+                                        navController.navigate(MeshRoutes.chatDetail(peerId))
+                                    }
+                                },
+                                onSearchDirectory = { query -> viewModel.searchPeopleDirectory(query) },
+                                onClearDirectory = { viewModel.clearDirectoryResults() },
+                                onAddDirectoryEntry = { entry ->
+                                    viewModel.addContactFromDirectory(entry) { contact ->
+                                        navController.navigate(MeshRoutes.chatDetail(contact.meshId))
+                                    }
+                                },
+                                onLinkGoogleAccount = { triggerOptionalGoogleSignIn() },
                             )
                         }
 
@@ -581,7 +649,9 @@ private fun MeshMainScaffold(viewModel: MeshViewModel) {
                         composable(MeshRoutes.PROFILE) {
                             ProfileAndSettingsScreen(
                                 uiState = uiState,
-                                onUpdateDisplayName = { viewModel.updateDisplayName(it) },
+                                onUpdateIdentityProfile = { name, username, area ->
+                                    viewModel.updateIdentityProfile(name, username, area)
+                                },
                                 onPhotoSelected = { uri ->
                                     viewModel.updatePhotoUri(uri.toString())
                                     viewModel.showBanner("Profile avatar updated via Android Photo Picker.")
@@ -591,6 +661,11 @@ private fun MeshMainScaffold(viewModel: MeshViewModel) {
                                 onToggleDarkTheme = { viewModel.toggleDarkTheme(it) },
                                 onOpenGateway = { navController.navigate(MeshRoutes.GATEWAY) },
                                 onOpenContacts = { navController.navigate(MeshRoutes.CONTACTS) },
+                                onOpenPermissionsSetup = {
+                                    viewModel.refreshRadioCapabilities()
+                                    permissionRefreshTick++
+                                    showPermissionsDialog = true
+                                },
                                 onLinkGoogleAccount = { triggerOptionalGoogleSignIn() },
                                 onSignOut = {
                                     viewModel.stopMeshRadio()
@@ -602,6 +677,47 @@ private fun MeshMainScaffold(viewModel: MeshViewModel) {
                 }
             }
         }
+    }
+
+    if (showPermissionsDialog) {
+        StartupPermissionsDialog(
+            radioState = uiState.radioState,
+            permissionGroups = permissionGroups,
+            onRequestPermissions = { perms ->
+                if (perms.isNotEmpty()) {
+                    startupPermLauncher.launch(perms.toTypedArray())
+                }
+            },
+            onDismiss = { showPermissionsDialog = false },
+        )
+    }
+
+    if (showQrScannerDialog) {
+        val hasCamPerm = androidx.core.content.ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+        val cameraLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission(),
+            onResult = { granted ->
+                if (!granted) {
+                    viewModel.showBanner("Camera permission denied — use Paste Token below.")
+                }
+            },
+        )
+
+        QrScannerDialog(
+            hasCameraPermission = hasCamPerm,
+            onRequestCameraPermission = { cameraLauncher.launch(Manifest.permission.CAMERA) },
+            onQrScanned = { rawToken ->
+                showQrScannerDialog = false
+                viewModel.addContactFromQrOrToken(rawToken) { contact ->
+                    navController.navigate(MeshRoutes.chatDetail(contact.meshId))
+                }
+            },
+            onDismiss = { showQrScannerDialog = false },
+        )
     }
 
     if (showQrDialog) {

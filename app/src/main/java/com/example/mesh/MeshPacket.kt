@@ -97,6 +97,8 @@ data class PeerHelloPayload(
     val publicKeyBase64: String,
     val relayEnabled: Boolean,
     val gatewayEnabled: Boolean,
+    val username: String = "",
+    val villageArea: String = "",
 ) {
     fun encode(): String {
         val raw = listOf(
@@ -105,6 +107,8 @@ data class PeerHelloPayload(
             publicKeyBase64,
             relayEnabled.toString(),
             gatewayEnabled.toString(),
+            username.replace("\n", " "),
+            villageArea.replace("\n", " "),
         ).joinToString("\n")
         return Base64.encodeToString(raw.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
     }
@@ -121,6 +125,8 @@ data class PeerHelloPayload(
                     publicKeyBase64 = lines[2],
                     relayEnabled = lines[3].toBooleanStrictOrNull() ?: true,
                     gatewayEnabled = lines[4].toBooleanStrictOrNull() ?: false,
+                    username = lines.getOrNull(5).orEmpty(),
+                    villageArea = lines.getOrNull(6).orEmpty(),
                 )
             } catch (_: Exception) {
                 null

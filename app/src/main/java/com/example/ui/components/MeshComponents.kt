@@ -277,9 +277,13 @@ fun MeshQrCodeCard(
     meshId: String,
     fingerprint: String,
     modifier: Modifier = Modifier,
+    qrPayload: String = "MESHCONNECT|$meshId|$fingerprint",
+    displayName: String = "",
+    username: String = "",
+    villageArea: String = "",
 ) {
-    val matrix = remember(meshId, fingerprint) {
-        QrMatrixGenerator.generateMatrix("MESHCONNECT|$meshId|$fingerprint", size = 21)
+    val matrix = remember(qrPayload) {
+        QrMatrixGenerator.generateMatrix(qrPayload, size = 0)
     }
 
     Column(
@@ -291,34 +295,60 @@ fun MeshQrCodeCard(
     ) {
         Canvas(
             modifier = Modifier
-                .size(188.dp)
+                .size(216.dp)
                 .aspectRatio(1f),
         ) {
-            val count = matrix.size
-            val cellSize = size.width / count
-            for (r in 0 until count) {
-                for (c in 0 until count) {
-                    if (matrix[r][c]) {
-                        drawRect(
-                            color = NavyAbyss,
-                            topLeft = Offset(c * cellSize, r * cellSize),
-                            size = Size(cellSize + 0.5f, cellSize + 0.5f),
-                        )
+            val rows = matrix.size
+            val cols = if (rows > 0) matrix[0].size else 0
+            if (rows > 0 && cols > 0) {
+                val cellW = size.width / cols
+                val cellH = size.height / rows
+                for (r in 0 until rows) {
+                    for (c in 0 until cols) {
+                        if (matrix[r][c]) {
+                            drawRect(
+                                color = Color.Black,
+                                topLeft = Offset(c * cellW, r * cellH),
+                                size = Size(cellW + 0.6f, cellH + 0.6f),
+                            )
+                        }
                     }
                 }
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
+        if (displayName.isNotBlank()) {
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.titleMedium,
+                color = NavyAbyss,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        val handleLine = buildString {
+            if (username.isNotBlank()) append("@${username.removePrefix("@")}")
+            if (villageArea.isNotBlank()) {
+                if (isNotEmpty()) append(" • ")
+                append(villageArea)
+            }
+        }
+        if (handleLine.isNotBlank()) {
+            Text(
+                text = handleLine,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color(0xFF0284C7),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = meshId,
-            style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-            color = NavyAbyss,
-            fontWeight = FontWeight.Bold,
-        )
-        Text(
-            text = fingerprint.take(19),
-            style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFF475569),
+            text = "Node $meshId • ${fingerprint.take(11)}",
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+            color = Color(0xFF64748B),
         )
     }
 }

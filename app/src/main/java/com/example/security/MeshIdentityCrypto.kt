@@ -34,6 +34,8 @@ data class ParsedIdentityToken(
     val meshId: String,
     val publicKeyBase64: String,
     val displayName: String,
+    val username: String = "",
+    val villageArea: String = "",
 )
 
 /**
@@ -262,9 +264,36 @@ object MeshIdentityCrypto {
         return digest.take(8).joinToString("") { "%02x".format(it) }
     }
 
-    fun buildShareIdentityToken(meshId: String, publicKeyBase64: String, displayName: String): String {
+    fun normalizeUsername(raw: String, fallbackName: String = "", meshId: String = ""): String {
+        val candidate = raw.trim().removePrefix("@").lowercase()
+            .replace(Regex("[^a-z0-9._-]"), "")
+            .take(24)
+        if (candidate.length >= 3) return candidate
+
+        val fromName = fallbackName.trim().lowercase()
+            .replace(Regex("[^a-z0-9]+"), ".")
+            .trim('.')
+            .take(18)
+        val suffix = meshId.takeLast(4).lowercase().replace(Regex("[^a-z0-9]"), "")
+        return when {
+            fromName.length >= 3 && suffix.isNotBlank() -> "${fromName}_$suffix".take(24)
+            fromName.length >= 3 -> fromName
+            suffix.isNotBlank() -> "user_$suffix"
+            else -> "mesh_user"
+        }
+    }
+
+    fun buildShareIdentityToken(
+        meshId: String,
+        publicKeyBase64: String,
+        displayName: String,
+        username: String = "",
+        villageArea: String = "",
+    ): String {
         val cleanName = Base64.encodeToString(displayName.toByteArray(Charsets.UTF_8), Base64.NO_WRAP or Base64.URL_SAFE)
-        return "MESHCONNECT|$meshId|$publicKeyBase64|$cleanName"
+        val cleanUser = normalizeUsername(username, displayName, meshId)
+        val cleanArea = Base64.encodeToString(villageArea.trim().toByteArray(Charsets.UTF_8), Base64.NO_WRAP or Base64.URL_SAFE)
+        return "MESHCONNECT|$meshId|$publicKeyBase64|$cleanName|$cleanUser|$cleanArea"
     }
 
     fun parseShareIdentityToken(raw: String): ParsedIdentityToken? {
@@ -282,7 +311,21 @@ object MeshIdentityCrypto {
         } else {
             meshId
         }
-        return ParsedIdentityToken(meshId = meshId, publicKeyBase64 = pubKey, displayName = displayName)
+        val username = if (parts.size >= 5) parts[4].trim().lowercase().removePrefix("@") else ""
+        val villageArea = if (parts.size >= 6 && parts[5].isNotBlank()) {
+            runCatching {
+                String(Base64.decode(parts[5].trim(), Base64.URL_SAFE or Base64.NO_WRAP), Charsets.UTF_8)
+            }.getOrDefault("")
+        } else {
+            ""
+        }
+        return ParsedIdentityToken(
+            meshId = meshId,
+            publicKeyBase64 = pubKey,
+            displayName = displayName,
+            username = username,
+            villageArea = villageArea,
+        )
     }
 
     fun getDeviceModelLabel(): String {

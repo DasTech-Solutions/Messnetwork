@@ -251,6 +251,56 @@
         "description",
         "createdAt"
       ]
+    },
+    "PublicDirectoryEntry": {
+      "title": "PublicDirectoryEntry",
+      "description": "Searchable human-friendly people directory entry mapping a unique @username, display name, and village/area to an internal Mesh ID and ECDH public key.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this directory handle."
+        },
+        "username": {
+          "type": "string",
+          "description": "Unique lowercase @username handle (3-24 chars)."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Human-friendly full name shown to peers."
+        },
+        "displayNameLower": {
+          "type": "string",
+          "description": "Lowercase display name for prefix search."
+        },
+        "villageArea": {
+          "type": "string",
+          "description": "Optional village, neighborhood, or area label."
+        },
+        "meshId": {
+          "type": "string",
+          "description": "Internal Mesh Node routing ID."
+        },
+        "publicKeyBase64": {
+          "type": "string",
+          "description": "EC P-256 public key for zero-trust end-to-end encryption."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last publish."
+        }
+      },
+      "required": [
+        "userId",
+        "username",
+        "displayName",
+        "displayNameLower",
+        "villageArea",
+        "meshId",
+        "publicKeyBase64",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -269,6 +319,10 @@
     "/users/{userId}/relay_claims/{claimId}": {
       "schema": { "$ref": "#/entities/CloudRelayClaim" },
       "description": "Client-submitted relay and gateway reward claims awaiting server verification."
+    },
+    "/directory/{username}": {
+      "schema": { "$ref": "#/entities/PublicDirectoryEntry" },
+      "description": "Authenticated human-friendly @username and name directory for finding peers without typing raw Mesh IDs."
     }
   }
 }

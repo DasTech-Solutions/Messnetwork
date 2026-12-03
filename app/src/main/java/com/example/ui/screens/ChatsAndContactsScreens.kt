@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.LocationOn
@@ -42,13 +43,16 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -79,8 +83,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.cloud.CloudDirectoryEntry
 import com.example.data.local.ContactEntity
 import com.example.data.local.MessageEntity
+import com.example.mesh.DiscoveredPeer
 import com.example.mesh.LocationSharePayload
 import com.example.security.MeshIdentityCrypto
 import com.example.ui.MeshUiState
@@ -102,6 +108,7 @@ import java.util.Locale
 private data class ConversationSummary(
     val peerMeshId: String,
     val displayName: String,
+    val handleSubtitle: String,
     val lastMessage: String,
     val lastStatus: String,
     val lastTimestamp: Long,
@@ -113,6 +120,7 @@ fun ChatListScreen(
     uiState: MeshUiState,
     onOpenChat: (String) -> Unit,
     onOpenContacts: () -> Unit,
+    onScanQr: () -> Unit,
     onAddContact: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -124,9 +132,16 @@ fun ChatListScreen(
         val grouped = uiState.allMessages.groupBy { it.peerMeshId }
         grouped.entries.map { (peerId, msgs) ->
             val latest = msgs.maxByOrNull { it.timestamp }
+            val contact = contactMap[peerId]
+            val subtitle = formatPeerSubtitle(
+                username = contact?.username.orEmpty(),
+                villageArea = contact?.villageArea.orEmpty(),
+                fallbackMeshId = peerId,
+            )
             ConversationSummary(
                 peerMeshId = peerId,
-                displayName = contactMap[peerId]?.displayName ?: peerId,
+                displayName = contact?.displayName ?: peerId,
+                handleSubtitle = subtitle,
                 lastMessage = latest?.body ?: "",
                 lastStatus = latest?.status ?: "QUEUED",
                 lastTimestamp = latest?.timestamp ?: 0L,
@@ -135,6 +150,7 @@ fun ChatListScreen(
         }.filter {
             searchQuery.isBlank() ||
                 it.displayName.contains(searchQuery, ignoreCase = true) ||
+                it.handleSubtitle.contains(searchQuery, ignoreCase = true) ||
                 it.peerMeshId.contains(searchQuery, ignoreCase = true) ||
                 it.lastMessage.contains(searchQuery, ignoreCase = true)
         }.sortedByDescending { it.lastTimestamp }
@@ -154,24 +170,36 @@ fun ChatListScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Encrypted Mesh Chats",
                             style = MaterialTheme.typography.headlineSmall,
                             color = MaterialTheme.colorScheme.onBackground,
                         )
                         Text(
-                            text = "ECDH + AES-256-GCM • Local Room + Store-and-Forward",
+                            text = "Find friends by Name, @username, QR, or Nearby",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    OutlinedButton(
-                        onClick = onOpenContacts,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.testTag("chats_contacts_button"),
-                    ) {
-                        Text("Contacts")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onScanQr,
+                            modifier = Modifier.testTag("chats_scan_qr_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.QrCodeScanner,
+                                contentDescription = "Scan Friend QR",
+                                tint = ElectricCyan,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onOpenContacts,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("chats_contacts_button"),
+                        ) {
+                            Text("People")
+                        }
                     }
                 }
             }
@@ -181,7 +209,7 @@ fun ChatListScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search chats or Mesh ID...") },
+                        placeholder = { Text("Search by name, @username, or village...") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
@@ -205,13 +233,13 @@ fun ChatListScreen(
                         icon = Icons.AutoMirrored.Filled.Chat,
                         title = if (searchQuery.isBlank()) "No Offline Conversations Yet" else "No Matching Chats",
                         subtitle = if (searchQuery.isBlank()) {
-                            "Add a nearby user's Mesh ID (e.g. MESH-8F21A9) to start an end-to-end encrypted chat. Messages sent while offline are queued in Room and delivered automatically once a link appears."
+                            "Scan a friend's QR code offline, tap a nearby person, or search by @username in People — no need to memorize Mesh IDs."
                         } else {
-                            "Try searching for a different contact name or Mesh ID."
+                            "Try searching for a different name, @username, or village."
                         },
-                        actionLabel = if (searchQuery.isBlank()) "Add Contact by Mesh ID" else null,
+                        actionLabel = if (searchQuery.isBlank()) "Scan Friend's QR Code" else null,
                         actionTag = "chats_empty_add_contact",
-                        onAction = { showAddDialog = true },
+                        onAction = onScanQr,
                     )
                 }
 
@@ -263,8 +291,15 @@ fun ChatListScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
+                                    Text(
+                                        text = convo.handleSubtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ElectricCyan,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
-                                Spacer(modifier = Modifier.height(3.dp))
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -304,13 +339,17 @@ fun ChatListScreen(
                 .padding(16.dp)
                 .testTag("chats_add_contact_fab"),
         ) {
-            Icon(Icons.Default.PersonAdd, contentDescription = "Add Contact by Mesh ID")
+            Icon(Icons.Default.PersonAdd, contentDescription = "Add Contact")
         }
     }
 
     if (showAddDialog) {
         AddContactDialog(
             onDismiss = { showAddDialog = false },
+            onScanQr = {
+                showAddDialog = false
+                onScanQr()
+            },
             onConfirm = { meshId, name ->
                 onAddContact(meshId, name)
                 showAddDialog = false
@@ -323,6 +362,8 @@ fun ChatListScreen(
 fun IndividualChatScreen(
     peerMeshId: String,
     peerDisplayName: String,
+    peerUsername: String = "",
+    peerVillageArea: String = "",
     hasEcdhKey: Boolean,
     messages: List<MessageEntity>,
     isDirectPeerConnected: Boolean,
@@ -339,6 +380,9 @@ fun IndividualChatScreen(
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
     var showLocationDialog by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val peerSubtitle = remember(peerUsername, peerVillageArea, peerMeshId) {
+        formatPeerSubtitle(peerUsername, peerVillageArea, peerMeshId)
+    }
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
@@ -384,9 +428,12 @@ fun IndividualChatScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = peerMeshId,
+                            text = peerSubtitle,
                             style = MaterialTheme.typography.labelSmall,
                             color = ElectricCyan,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         Text(
                             text = if (isDirectPeerConnected) "• Direct Link" else "• Store & Forward",
@@ -461,7 +508,7 @@ fun IndividualChatScreen(
                     MeshEmptyState(
                         icon = Icons.Default.Lock,
                         title = "Encrypted Session Ready",
-                        subtitle = "Send your first offline message to $peerMeshId. It will be encrypted with AES-256-GCM and stored in the Store-and-Forward queue until a direct or multi-hop relay path is available.",
+                        subtitle = "Send your first offline message to $peerDisplayName. It will be encrypted with AES-256-GCM and stored in the Store-and-Forward queue until a direct or multi-hop relay path is available.",
                     )
                 }
             } else {
@@ -822,6 +869,12 @@ fun ContactsScreen(
     onToggleBlocked: (String, Boolean) -> Unit,
     onDeleteContact: (String) -> Unit,
     onShowMyQr: () -> Unit,
+    onScanQr: () -> Unit,
+    onConnectNearbyPeer: (DiscoveredPeer) -> Unit,
+    onSearchDirectory: (String) -> Unit,
+    onClearDirectory: () -> Unit,
+    onAddDirectoryEntry: (CloudDirectoryEntry) -> Unit,
+    onLinkGoogleAccount: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
@@ -831,6 +884,8 @@ fun ContactsScreen(
         if (searchQuery.isBlank()) uiState.contacts
         else uiState.contacts.filter {
             it.displayName.contains(searchQuery, ignoreCase = true) ||
+                it.username.contains(searchQuery, ignoreCase = true) ||
+                it.villageArea.contains(searchQuery, ignoreCase = true) ||
                 it.meshId.contains(searchQuery, ignoreCase = true)
         }
     }
@@ -849,7 +904,7 @@ fun ContactsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         IconButton(
                             onClick = onBack,
                             modifier = Modifier.testTag("contacts_back_button"),
@@ -858,59 +913,262 @@ fun ContactsScreen(
                         }
                         Column {
                             Text(
-                                text = "Mesh Contacts",
+                                text = "Find People & Contacts",
                                 style = MaterialTheme.typography.headlineSmall,
                                 color = MaterialTheme.colorScheme.onBackground,
                             )
                             Text(
-                                text = "Local Room Directory • ECDH Key Exchange",
+                                text = "Nearby Auto-Discovery • Offline QR • @username Search",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
-                    IconButton(
-                        onClick = onShowMyQr,
-                        modifier = Modifier.testTag("contacts_show_qr_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.QrCode2,
-                            contentDescription = "Share my Mesh QR code",
-                            tint = ElectricCyan,
-                        )
+                    Row {
+                        IconButton(
+                            onClick = onScanQr,
+                            modifier = Modifier.testTag("contacts_scan_qr_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.QrCodeScanner,
+                                contentDescription = "Scan Friend QR code",
+                                tint = ElectricCyan,
+                            )
+                        }
+                        IconButton(
+                            onClick = onShowMyQr,
+                            modifier = Modifier.testTag("contacts_show_qr_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.QrCode2,
+                                contentDescription = "Share my Mesh QR code",
+                                tint = EmeraldLink,
+                            )
+                        }
                     }
                 }
             }
 
-            if (uiState.contacts.isNotEmpty()) {
-                item {
+            // Quick QR Actions Bar
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Button(
+                        onClick = onScanQr,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("contacts_quick_scan_qr"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ElectricCyan,
+                            contentColor = NavyAbyss,
+                        ),
+                    ) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Scan Friend QR")
+                    }
+                    OutlinedButton(
+                        onClick = onShowMyQr,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("contacts_quick_my_qr"),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("My QR Card")
+                    }
+                }
+            }
+
+            // Unified Search: Local Contacts + Cloud @username Directory
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search contacts by name or Mesh ID...") },
+                        onValueChange = {
+                            searchQuery = it
+                            if (it.isBlank()) onClearDirectory()
+                        },
+                        placeholder = { Text("Search name, @username, or village...") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        searchQuery = ""
+                                        onClearDirectory()
+                                    },
+                                ) {
+                                    Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                                }
+                            }
+                        },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("contacts_search_input"),
                     )
+
+                    if (searchQuery.trim().length >= 2) {
+                        if (uiState.cloudSync.isSignedIn && uiState.hasInternet) {
+                            OutlinedButton(
+                                onClick = { onSearchDirectory(searchQuery) },
+                                enabled = !uiState.isSearchingDirectory,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("contacts_search_directory_button"),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                if (uiState.isSearchingDirectory) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Default.Cloud, contentDescription = null, modifier = Modifier.size(16.dp))
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Search Online Directory for \"${searchQuery.trim()}\"")
+                            }
+                        } else if (!uiState.cloudSync.isSignedIn) {
+                            OutlinedButton(
+                                onClick = onLinkGoogleAccount,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("contacts_link_google_directory_button"),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Icon(Icons.Default.Cloud, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Link Google to Search Online @username Directory")
+                            }
+                        }
+                    }
                 }
+            }
+
+            // Online Directory Results
+            if (uiState.directoryResults.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Online Directory Matches (${uiState.directoryResults.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = ElectricCyan,
+                    )
+                }
+                items(uiState.directoryResults, key = { "dir_${it.username}" }) { entry ->
+                    MeshPanelCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        accentColor = ElectricCyan.copy(alpha = 0.45f),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PeerAvatarBadge(name = entry.displayName, sizeDp = 42)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = entry.displayName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = formatPeerSubtitle(entry.username, entry.villageArea, entry.meshId),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ElectricCyan,
+                                )
+                            }
+                            Button(
+                                onClick = { onAddDirectoryEntry(entry) },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = EmeraldLink,
+                                    contentColor = NavyAbyss,
+                                ),
+                                modifier = Modifier.testTag("directory_add_${entry.username}"),
+                            ) {
+                                Text("Add & Chat", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Nearby Auto-Discovered People (Offline BLE + Wi-Fi Direct + Local NSD)
+            if (uiState.discoveredPeers.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Nearby People (${uiState.discoveredPeers.size}) • Auto-Discovered Offline",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EmeraldLink,
+                    )
+                }
+                items(uiState.discoveredPeers, key = { "nearby_${it.endpointId}" }) { peer ->
+                    MeshPanelCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        accentColor = if (peer.isConnected) EmeraldLink.copy(alpha = 0.55f) else ElectricCyan.copy(alpha = 0.35f),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Sensors,
+                                contentDescription = null,
+                                tint = if (peer.isConnected) EmeraldLink else ElectricCyan,
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = peer.deviceName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "${peer.transport} • ${peer.signalStatus}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Button(
+                                onClick = { onConnectNearbyPeer(peer) },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ElectricCyan,
+                                    contentColor = NavyAbyss,
+                                ),
+                            ) {
+                                Text(if (peer.isConnected) "Chat" else "Connect")
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    text = "Saved Contacts (${filteredContacts.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
             }
 
             if (filteredContacts.isEmpty()) {
                 item {
                     MeshEmptyState(
                         icon = Icons.Default.PersonAdd,
-                        title = if (searchQuery.isBlank()) "Your Local Contact List Is Empty" else "No Contacts Found",
+                        title = if (searchQuery.isBlank()) "No Saved Contacts Yet" else "No Contacts Found",
                         subtitle = if (searchQuery.isBlank()) {
-                            "Exchange Mesh IDs or MESHCONNECT| tokens with nearby peers to message or place direct offline calls without a mobile number."
+                            "Scan a friend's QR code offline, tap a nearby person above, or search by @username — your Mesh ID handles routing automatically."
                         } else {
                             "No saved contact matches \"$searchQuery\"."
                         },
-                        actionLabel = if (searchQuery.isBlank()) "Add Peer by Mesh ID" else null,
+                        actionLabel = if (searchQuery.isBlank()) "Scan Friend's QR Code" else null,
                         actionTag = "contacts_empty_add_button",
-                        onAction = { showAddDialog = true },
+                        onAction = onScanQr,
                     )
                 }
             } else {
@@ -947,9 +1205,20 @@ fun ContactsScreen(
                                     }
                                 }
                                 Text(
-                                    text = "${contact.meshId} • ${if (contact.publicKeyBase64.isNotBlank()) "ECDH Key Ready" else contact.lastReachableMode}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = formatPeerSubtitle(
+                                        username = contact.username,
+                                        villageArea = contact.villageArea,
+                                        fallbackMeshId = contact.meshId,
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = ElectricCyan,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${if (contact.publicKeyBase64.isNotBlank()) "E2EE Key Ready" else contact.lastReachableMode} • Node ${contact.meshId}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 if (contact.isBlocked) {
                                     Text(
@@ -1039,6 +1308,10 @@ fun ContactsScreen(
     if (showAddDialog) {
         AddContactDialog(
             onDismiss = { showAddDialog = false },
+            onScanQr = {
+                showAddDialog = false
+                onScanQr()
+            },
             onConfirm = { meshId, name ->
                 onAddContact(meshId, name)
                 showAddDialog = false
@@ -1060,7 +1333,7 @@ private fun ContactQuickRow(contact: ContactEntity, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = contact.meshId,
+                    text = formatPeerSubtitle(contact.username, contact.villageArea, contact.meshId),
                     style = MaterialTheme.typography.labelSmall,
                     color = ElectricCyan,
                 )
@@ -1074,42 +1347,64 @@ private fun ContactQuickRow(contact: ContactEntity, onClick: () -> Unit) {
 fun AddContactDialog(
     onDismiss: () -> Unit,
     onConfirm: (meshId: String, displayName: String) -> Unit,
+    onScanQr: (() -> Unit)? = null,
 ) {
-    var meshIdOrToken by rememberSaveable { mutableStateOf("MESH-") }
+    var meshIdOrToken by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
     val parsed = remember(meshIdOrToken) { MeshIdentityCrypto.parseShareIdentityToken(meshIdOrToken) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Offline Mesh Peer") },
+        title = { Text("Add Friend to Mesh") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (onScanQr != null) {
+                    Button(
+                        onClick = onScanQr,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dialog_scan_qr_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldLink,
+                            contentColor = NavyAbyss,
+                        ),
+                    ) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Scan Friend's QR Code (Offline)")
+                    }
+                }
                 Text(
-                    text = "Enter a Peer Mesh ID (MESH-XXXXXX) or paste a shared MESHCONNECT| identity bundle for instant ECDH key verification.",
+                    text = "Or paste a friend's shared MESHCONNECT| invite token (automatically fills Name, @username, Village & encryption key). Manual Mesh ID is optional.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
                     value = meshIdOrToken,
                     onValueChange = { meshIdOrToken = it },
-                    label = { Text("Mesh ID or Shared Token") },
-                    placeholder = { Text("MESH-8F21A9 or MESHCONNECT|...") },
+                    label = { Text("Invite Token or Mesh ID") },
+                    placeholder = { Text("MESHCONNECT|... or MESH-8F21A9") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("dialog_mesh_id_input"),
                 )
                 if (parsed != null) {
+                    val label = buildString {
+                        append("READY: ${parsed.displayName}")
+                        if (parsed.username.isNotBlank()) append(" (@${parsed.username})")
+                    }
                     StatusSignalPill(
-                        label = "ECDH KEY PARSED: ${parsed.meshId} (${parsed.displayName})",
+                        label = label,
                         color = EmeraldLink,
                     )
                 }
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Display Name (Optional if token)") },
-                    placeholder = { Text(parsed?.displayName ?: "e.g. Rohan / Relay Node B") },
+                    label = { Text("Friend's Name (Optional if token)") },
+                    placeholder = { Text(parsed?.displayName ?: "e.g. Rahim Mia") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1120,19 +1415,32 @@ fun AddContactDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(meshIdOrToken, name) },
+                enabled = meshIdOrToken.isNotBlank(),
                 modifier = Modifier.testTag("dialog_add_contact_confirm"),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ElectricCyan,
                     contentColor = NavyAbyss,
                 ),
             ) {
-                Text("Save Peer")
+                Text("Save Friend")
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
+}
+
+internal fun formatPeerSubtitle(
+    username: String,
+    villageArea: String,
+    fallbackMeshId: String,
+): String {
+    val parts = buildList {
+        if (username.isNotBlank()) add("@${username.removePrefix("@")}")
+        if (villageArea.isNotBlank()) add(villageArea)
+    }
+    return if (parts.isNotEmpty()) parts.joinToString(" • ") else fallbackMeshId
 }
 
 @Composable

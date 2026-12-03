@@ -70,3 +70,18 @@ data class CloudRelayClaimRecord(
     val description: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
 )
+
+@Keep
+@IgnoreExtraProperties
+data class CloudDirectoryEntry(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val username: String = "",
+    val displayName: String = "",
+    val displayNameLower: String = "",
+    val villageArea: String = "",
+    val meshId: String = "",
+    val publicKeyBase64: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+

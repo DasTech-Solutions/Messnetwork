@@ -72,20 +72,33 @@ class MeshRepository(
             id = 1,
             meshId = crypto.meshId,
             displayName = defaultDisplayName,
+            username = MeshIdentityCrypto.normalizeUsername("", defaultDisplayName, crypto.meshId),
+            villageArea = "",
             publicKeyBase64 = crypto.publicKeyBase64,
             publicKeyFingerprint = crypto.publicKeyFingerprint,
             hardwareBackedKey = crypto.hardwareBacked,
             deviceLabel = MeshIdentityCrypto.getDeviceModelLabel(),
+            isGatewayEnabled = true,
+            isRelayEnabled = true,
         )
         db.userProfileDao().upsertProfile(profile)
         return profile
     }
 
-    suspend fun completeOnboardingAndRegister(displayName: String) {
+    suspend fun completeOnboardingAndRegister(
+        displayName: String,
+        username: String = "",
+        villageArea: String = "",
+    ) {
         val current = ensureLocalIdentity()
+        val cleanName = displayName.trim().ifBlank { current.displayName }
+        val cleanUser = MeshIdentityCrypto.normalizeUsername(username, cleanName, current.meshId)
+        val cleanArea = villageArea.trim().take(60)
         db.userProfileDao().updateProfile(
             current.copy(
-                displayName = displayName.trim().ifBlank { current.displayName },
+                displayName = cleanName,
+                username = cleanUser,
+                villageArea = cleanArea,
                 hasCompletedOnboarding = true,
             ),
         )
@@ -104,6 +117,10 @@ class MeshRepository(
             publicKeyBase64 = profile.publicKeyBase64,
             relayEnabled = profile.isRelayEnabled,
             gatewayEnabled = profile.isGatewayEnabled,
+            username = profile.username.ifBlank {
+                MeshIdentityCrypto.normalizeUsername("", profile.displayName, profile.meshId)
+            },
+            villageArea = profile.villageArea,
         ).encode()
         val id = "hello-${UUID.randomUUID().toString().take(8)}"
         return MeshPacket(
@@ -124,19 +141,25 @@ class MeshRepository(
         displayName: String,
         publicKeyBase64: String = "",
         fingerprint: String = "",
+        username: String = "",
+        villageArea: String = "",
     ): Result<ContactEntity> {
         val parsedToken = MeshIdentityCrypto.parseShareIdentityToken(meshIdRaw)
         val normalized = normalizeMeshId(parsedToken?.meshId ?: meshIdRaw)
         if (!normalized.startsWith("MESH-") || normalized.length < 8) {
-            return Result.failure(IllegalArgumentException("Enter a valid Mesh ID (e.g. MESH-8F21A9) or paste a MESHCONNECT| token"))
+            return Result.failure(IllegalArgumentException("Scan a QR code, search by @username, or paste a valid invite token."))
         }
         val current = ensureLocalIdentity()
         if (normalized.equals(current.meshId, ignoreCase = true)) {
-            return Result.failure(IllegalArgumentException("Cannot add your own local Mesh ID as a peer"))
+            return Result.failure(IllegalArgumentException("Cannot add your own device as a contact."))
         }
         val resolvedPub = parsedToken?.publicKeyBase64 ?: publicKeyBase64
         val resolvedName = displayName.trim()
             .ifBlank { parsedToken?.displayName ?: normalized }
+        val resolvedUser = username.trim().removePrefix("@").lowercase()
+            .ifBlank { parsedToken?.username.orEmpty() }
+        val resolvedArea = villageArea.trim()
+            .ifBlank { parsedToken?.villageArea.orEmpty() }
         val resolvedFp = fingerprint.ifBlank {
             if (resolvedPub.isNotBlank()) MeshIdentityCrypto.fingerprintFromPublicKey(resolvedPub)
             else "KEY-EXCHANGE-PENDING"
@@ -146,6 +169,8 @@ class MeshRepository(
         val contact = ContactEntity(
             meshId = normalized,
             displayName = resolvedName,
+            username = resolvedUser.ifBlank { existing?.username.orEmpty() },
+            villageArea = resolvedArea.ifBlank { existing?.villageArea.orEmpty() },
             publicKeyBase64 = resolvedPub.ifBlank { existing?.publicKeyBase64.orEmpty() },
             publicKeyFingerprint = if (resolvedPub.isNotBlank()) resolvedFp else (existing?.publicKeyFingerprint ?: resolvedFp),
             isVerified = existing?.isVerified ?: (resolvedPub.isNotBlank()),
@@ -253,6 +278,8 @@ class MeshRepository(
         publicKeyBase64: String,
         verified: Boolean,
         blocked: Boolean,
+        username: String = "",
+        villageArea: String = "",
     ) {
         val existing = db.contactDao().getContactById(meshId)
         if (existing == null) {
@@ -265,6 +292,8 @@ class MeshRepository(
                 ContactEntity(
                     meshId = meshId,
                     displayName = displayName.ifBlank { meshId },
+                    username = username,
+                    villageArea = villageArea,
                     publicKeyBase64 = publicKeyBase64,
                     publicKeyFingerprint = fp,
                     isVerified = verified,
@@ -324,6 +353,8 @@ class MeshRepository(
                 ContactEntity(
                     meshId = hello.meshId,
                     displayName = existing?.displayName?.takeIf { it != hello.meshId } ?: hello.displayName,
+                    username = hello.username.ifBlank { existing?.username.orEmpty() },
+                    villageArea = hello.villageArea.ifBlank { existing?.villageArea.orEmpty() },
                     publicKeyBase64 = hello.publicKeyBase64,
                     publicKeyFingerprint = fp,
                     isVerified = existing?.isVerified ?: true,

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Wifi
@@ -42,6 +43,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -82,6 +84,7 @@ fun HomeDashboardScreen(
     onOpenWallet: () -> Unit,
     onOpenProfile: () -> Unit,
     onShowQr: () -> Unit,
+    onScanQr: () -> Unit,
     onCopyMeshId: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -214,51 +217,106 @@ fun HomeDashboardScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
-                        Text(
-                            text = profile?.displayName ?: "Local Node",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color(0xFFCBD5E1),
-                        )
+                        val handleText = buildString {
+                            val handle = profile?.username?.takeIf { it.isNotBlank() }
+                            if (handle != null) append("@$handle")
+                            val area = profile?.villageArea?.takeIf { it.isNotBlank() }
+                            if (area != null) {
+                                if (isNotEmpty()) append(" • ")
+                                append(area)
+                            }
+                        }
+
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(
-                                text = meshId,
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                ),
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Row {
-                                IconButton(
-                                    onClick = {
-                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cm.setPrimaryClip(ClipData.newPlainText("Mesh ID", meshId))
-                                        onCopyMeshId(meshId)
-                                    },
-                                    modifier = Modifier.testTag("home_copy_mesh_id"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ContentCopy,
-                                        contentDescription = "Copy Mesh ID",
-                                        tint = ElectricCyan,
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = profile?.displayName ?: "Local User",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                if (handleText.isNotBlank()) {
+                                    Text(
+                                        text = handleText,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = ElectricCyan,
+                                        fontWeight = FontWeight.SemiBold,
                                     )
                                 }
-                                IconButton(
-                                    onClick = onShowQr,
-                                    modifier = Modifier.testTag("home_show_qr_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.QrCode2,
-                                        contentDescription = "Show Mesh ID QR Code",
-                                        tint = ElectricCyan,
-                                    )
-                                }
+                                Text(
+                                    text = "Internal Node: $meshId",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                    ),
+                                    color = Color(0xFF94A3B8),
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    val copyLabel = if (!profile?.username.isNullOrBlank()) {
+                                        "@${profile?.username}"
+                                    } else {
+                                        meshId
+                                    }
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("Mesh Handle", copyLabel))
+                                    onCopyMeshId(copyLabel)
+                                },
+                                modifier = Modifier.testTag("home_copy_mesh_id"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentCopy,
+                                    contentDescription = "Copy @username",
+                                    tint = ElectricCyan,
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = onScanQr,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("home_scan_qr_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.6f)),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.QrCodeScanner,
+                                    contentDescription = null,
+                                    tint = ElectricCyan,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Scan Friend QR", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                            }
+                            OutlinedButton(
+                                onClick = onShowQr,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("home_show_qr_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldLink.copy(alpha = 0.6f)),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.QrCode2,
+                                    contentDescription = null,
+                                    tint = EmeraldLink,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("My QR Card", color = Color.White, style = MaterialTheme.typography.labelMedium)
                             }
                         }
 

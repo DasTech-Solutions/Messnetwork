@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CallHistoryEntity::class,
         WalletTransactionEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class MeshDatabase : RoomDatabase() {
@@ -39,6 +39,15 @@ abstract class MeshDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN username TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN villageArea TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE contacts ADD COLUMN username TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE contacts ADD COLUMN villageArea TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): MeshDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -46,7 +55,7 @@ abstract class MeshDatabase : RoomDatabase() {
                     MeshDatabase::class.java,
                     "mesh_connect_local.db",
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

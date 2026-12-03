@@ -21,6 +21,13 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidUsername(handle) {
+      return handle is string &&
+        handle.size() >= 3 &&
+        handle.size() <= 24 &&
+        handle.matches('^[a-z0-9._\\-]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -132,6 +139,27 @@ service cloud.firestore {
         data.description.size() >= 1 &&
         data.description.size() <= 240 &&
         isValidTimestamp(data.createdAt);
+    }
+
+    function isValidDirectoryEntry(data) {
+      return data.userId is string &&
+        data.userId == request.auth.uid &&
+        isValidId(data.userId) &&
+        isValidUsername(data.username) &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 60 &&
+        data.displayNameLower is string &&
+        data.displayNameLower.size() >= 1 &&
+        data.displayNameLower.size() <= 60 &&
+        data.villageArea is string &&
+        data.villageArea.size() <= 80 &&
+        data.meshId is string &&
+        data.meshId.size() >= 6 &&
+        data.meshId.size() <= 32 &&
+        data.publicKeyBase64 is string &&
+        data.publicKeyBase64.size() <= 512 &&
+        isValidTimestamp(data.updatedAt);
     }
 
     // --- Collection Rules ---
@@ -264,6 +292,40 @@ service cloud.firestore {
           isValidId(claimId) &&
           existing().status == 'PENDING_SERVER_VERIFY';
       }
+    }
+
+    // 5. Public People Directory (Human-Friendly @username / Name Lookup)
+    match /directory/{username} {
+      allow get: if isSignedIn() && isValidUsername(username);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+        isValidUsername(username) &&
+        incoming().username == username &&
+        incoming().keys().hasAll([
+          'userId', 'username', 'displayName', 'displayNameLower',
+          'villageArea', 'meshId', 'publicKeyBase64', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'username', 'displayName', 'displayNameLower',
+          'villageArea', 'meshId', 'publicKeyBase64', 'updatedAt'
+        ]) &&
+        isValidDirectoryEntry(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidUsername(username) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().username == existing().username &&
+        isValidDirectoryEntry(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'displayNameLower', 'villageArea',
+          'meshId', 'publicKeyBase64', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() &&
+        isValidUsername(username) &&
+        existing().userId == request.auth.uid;
     }
   }
 }
